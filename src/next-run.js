@@ -21,9 +21,10 @@ function stamp(value) {
  * was never recorded.
  */
 export function nextRunAt(rule, now = Date.now()) {
-  if (rule?.enabled === false) return null
+  if (rule?.enabled === false || rule?.runs?.[0]?.status === 'running') return null
   const trigger = rule?.trigger
   if (trigger?.kind !== 'schedule') return null
+  if (trigger.once_at != null) return stamp(trigger.once_at)
   if (trigger.every_minutes != null) {
     const every = Number(trigger.every_minutes)
     if (!Number.isFinite(every) || every <= 0) return null

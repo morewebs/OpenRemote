@@ -19,7 +19,7 @@
 /* A project a dragged chat would move into, and only that one: the accent,
    drawn inside the box so the list does not shift under the pointer. No
    transition, so reduced motion has nothing to stop. */
-.project.mv-drop,
+.project.mv-drop > .project-head,
 .sb-chats-title.mv-drop {
   border-radius: 6px;
   box-shadow: inset 0 0 0 1px var(--accent);

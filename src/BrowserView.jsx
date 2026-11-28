@@ -156,8 +156,7 @@ function RecordPill({ rec, onStop }) {
 
 // A menu anchored under a toolbar button.
 function anchorOf(el) {
-  const r = el.getBoundingClientRect()
-  return { x: r.left, y: r.bottom + 4 }
+  return { anchor: el }
 }
 
 // ---- the view ----
@@ -1842,7 +1841,7 @@ export default function BrowserView({ onClosePane = null, askToShow = null }) {
           onRemove={removeEdited}
         />
       )}
-      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems()} onClose={() => setMenu(null)} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} anchor={menu.anchor} anchorAlign="left" items={menuItems()} onClose={() => setMenu(null)} />}
     </div>
   )
 }

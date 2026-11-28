@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
 use std::time::{Duration, Instant};
 
+use openremote_core::store::RULE_ALREADY_RUNNING;
 use openremote_core::{
     AutomationRule, Decision, DecisionId, DecisionState, Event, EventPayload, Harness, ImageRef,
     Machine, MachineId, MachineStatus, MachineView, McpServerEntry, Origin, ParentLink, Project,
@@ -185,17 +186,31 @@ fn current_local_minute() -> (String, String) {
 /// passed since the run it last recorded, or since it was created. The
 /// clock's arming map still stops a second fire inside one tick.
 fn schedule_due(rule: &AutomationRule, now_ms: i64, now_time: &str) -> bool {
-    if !rule.enabled || rule.trigger.kind != TriggerKind::Schedule {
+    if !rule.enabled || rule.trigger.kind != TriggerKind::Schedule || rule_has_running(rule) {
         return false;
     }
+    if let Some(at) = rule.trigger.once_at {
+        return now_ms >= at;
+    }
     match (rule.trigger.time.as_deref(), rule.trigger.every_minutes) {
-        (Some(time), _) => time == now_time,
+        (Some(time), _) => {
+            time == now_time
+                && rule
+                    .last_run
+                    .is_none_or(|at| at.div_euclid(60_000) != now_ms.div_euclid(60_000))
+        }
         (None, Some(minutes)) => {
             let since = rule.last_run.unwrap_or(rule.created_at);
             now_ms.saturating_sub(since) >= i64::from(minutes) * 60_000
         }
         (None, None) => false,
     }
+}
+
+fn rule_has_running(rule: &AutomationRule) -> bool {
+    rule.runs
+        .first()
+        .is_some_and(|run| run.status == openremote_core::AutomationRunStatus::Running)
 }
 
 /// Drops arming entries from days other than `today` (the `YYYY-MM-DD`
@@ -1262,11 +1277,9 @@ impl Supervisor {
         &self,
         mut rule: AutomationRule,
         existing: Option<RuleId>,
+        enabled: Option<bool>,
     ) -> Result<AutomationRule, SupervisorError> {
         if let Some(existing) = existing {
-            let _ = self
-                .with_store(|s| s.rule(&existing).cloned())
-                .map_err(store_error)?;
             rule.id = existing;
         } else {
             rule.id = RuleId::new();
@@ -1284,25 +1297,27 @@ impl Supervisor {
         }
         match rule.trigger.kind {
             TriggerKind::Schedule => {
-                match (rule.trigger.time.as_deref(), rule.trigger.every_minutes) {
-                    (Some(time), None) => {
+                match (
+                    rule.trigger.time.as_deref(),
+                    rule.trigger.every_minutes,
+                    rule.trigger.once_at,
+                ) {
+                    (Some(time), None, None) => {
                         rule.trigger.time = Some(validate_time(Some(time))?);
                     }
-                    (None, Some(minutes)) => {
-                        if !(5..=1440).contains(&minutes) {
+                    (None, Some(minutes), None) => {
+                        if !(1..=1440).contains(&minutes) {
                             return Err(SupervisorError::Conflict(
-                                "a schedule's interval is 5 to 1440 minutes".into(),
+                                "a schedule's interval is 1 to 1440 minutes".into(),
                             ));
                         }
                     }
-                    (Some(_), Some(_)) => {
+                    (None, None, Some(at))
+                        if chrono::DateTime::from_timestamp_millis(at).is_some() => {}
+                    _ => {
                         return Err(SupervisorError::Conflict(
-                            "a schedule picks a time or an interval, not both".into(),
-                        ));
-                    }
-                    (None, None) => {
-                        return Err(SupervisorError::Conflict(
-                            "a schedule needs a time (HH:MM) or an interval".into(),
+                            "pick one schedule: a daily time, an interval, or a date and time"
+                                .into(),
                         ));
                     }
                 }
@@ -1311,17 +1326,39 @@ impl Supervisor {
             TriggerKind::Webhook => {
                 rule.trigger.time = None;
                 rule.trigger.every_minutes = None;
-                // A webhook keeps the key it was born with - the hook
-                // URLs already in the wild must keep working.
-                rule.trigger.key = Some(
-                    rule.trigger
-                        .key
-                        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
-                );
+                rule.trigger.once_at = None;
             }
         }
-        rule.updated_at = now_ms();
-        self.with_store(|s| s.save_rule(rule)).map_err(store_error)
+        self.with_store(|s| {
+            let previous = existing.map(|id| s.rule(&id)).transpose()?;
+            if let Some(old) = previous {
+                rule.enabled = enabled.unwrap_or(old.enabled);
+                rule.last_chat = old.last_chat;
+                rule.last_run = old.last_run;
+                rule.created_at = old.created_at;
+                rule.runs.clone_from(&old.runs);
+                rule.consecutive_failures = if rule.enabled && !old.enabled {
+                    0
+                } else {
+                    old.consecutive_failures
+                };
+            }
+            if let Some(at) = rule.trigger.once_at {
+                if at <= now_ms() && previous.is_none_or(|old| old.trigger.once_at != Some(at)) {
+                    return Err(openremote_core::store::StoreError::Conflict(
+                        "pick a one-time schedule in the future".into(),
+                    ));
+                }
+            }
+            if rule.trigger.kind == TriggerKind::Webhook {
+                // Only the daemon can set the key, and an edit keeps it.
+                rule.trigger.key = previous
+                    .and_then(|old| old.trigger.key.clone())
+                    .or_else(|| Some(Uuid::new_v4().to_string()));
+            }
+            s.save_rule(rule)
+        })
+        .map_err(store_error)
     }
 
     pub fn remove_rule(&self, id: &RuleId) -> Result<(), SupervisorError> {
@@ -1379,11 +1416,15 @@ impl Supervisor {
         id: &RuleId,
         enabled: bool,
     ) -> Result<AutomationRule, SupervisorError> {
-        let mut rule = self
-            .with_store(|s| s.rule(id).cloned())
-            .map_err(store_error)?;
-        rule.enabled = enabled;
-        self.with_store(|s| s.save_rule(rule)).map_err(store_error)
+        self.with_store(|s| {
+            let mut rule = s.rule(id)?.clone();
+            if enabled && !rule.enabled {
+                rule.consecutive_failures = 0;
+            }
+            rule.enabled = enabled;
+            s.save_rule(rule)
+        })
+        .map_err(store_error)
     }
 
     /// Run a rule now - the same path the clock and the webhook take: a
@@ -1427,6 +1468,9 @@ impl Supervisor {
                 "the webhook key does not match".into(),
             ));
         }
+        if rule_has_running(&rule) {
+            return Ok(WebhookFire::Refused(RULE_ALREADY_RUNNING));
+        }
         // The open route's idempotency key: the body the sender brought,
         // hashed. Reservations and refusals happen under the one lock, so
         // two deliveries racing cannot both pass.
@@ -1464,9 +1508,16 @@ impl Supervisor {
         // badly), and a retry storm must not multiply chats just because
         // the first fire failed. The window is the sender's own re-arming
         // - a genuine later delivery is a new one by then.
-        self.fire_rule(&rule)
-            .await
-            .map(|s| WebhookFire::Fired(Box::new(s)))
+        match self.fire_rule(&rule).await {
+            Ok(chat) => Ok(WebhookFire::Fired(Box::new(chat))),
+            Err(SupervisorError::Conflict(message)) if message == RULE_ALREADY_RUNNING => {
+                let mut webhooks = lock_recovering(&self.webhooks);
+                webhooks.deliveries.remove(&delivery);
+                webhooks.cooled.remove(&rule.id);
+                Ok(WebhookFire::Refused(RULE_ALREADY_RUNNING))
+            }
+            Err(err) => Err(err),
+        }
     }
 
     /// The one firing path: create the chat, deliver the task, record the
@@ -1488,29 +1539,67 @@ impl Supervisor {
                 "'{name}' hasn't checked in - the rule waits until its agent is online"
             )));
         }
-        let session = self
-            .create_session(
-                &rule.harness,
-                Some(rule.workspace.clone()),
-                rule.model.clone(),
-                rule.effort.clone(),
-                rule.permission_mode.clone(),
-                false,
-                None,
-                None,
-                None,
-            )
-            .await?;
-        let chat = session.id;
-        self.prompt(&chat, rule.task.trim()).await?;
-        self.with_store(|s| s.record_rule_run(&rule.id, chat))
+        let run_id = self
+            .with_store(|s| s.begin_rule_run(&rule.id))
             .map_err(store_error)?;
-        Ok(session)
+        // A client losing its request must not leave a reserved run with
+        // neither a chat nor an outcome. Dropping the join handle leaves
+        // the launch running on the daemon.
+        let supervisor = Arc::clone(self);
+        let launch_rule = rule.clone();
+        match tokio::spawn(async move { supervisor.launch_rule_run(&launch_rule, run_id).await })
+            .await
+        {
+            Ok(result) => result,
+            Err(err) => {
+                let _ = self.with_store(|s| s.fail_rule_run(&rule.id, run_id));
+                eprintln!(
+                    "automation {}: launch task ended unexpectedly: {err}",
+                    rule.id
+                );
+                Err(SupervisorError::Conflict(
+                    "the automation could not start".into(),
+                ))
+            }
+        }
     }
 
-    /// The clock: every enabled schedule rule fires once per day at its
-    /// own HH:MM. In-memory per-minute arming - a daemon restart re-arms;
-    /// the worst case is a second chat in the same minute.
+    async fn launch_rule_run(
+        self: &Arc<Self>,
+        rule: &AutomationRule,
+        run_id: Uuid,
+    ) -> Result<Session, SupervisorError> {
+        let result = async {
+            let session = self
+                .create_session(
+                    &rule.harness,
+                    Some(rule.workspace.clone()),
+                    rule.model.clone(),
+                    rule.effort.clone(),
+                    rule.permission_mode.clone(),
+                    false,
+                    None,
+                    None,
+                    None,
+                )
+                .await?;
+            self.with_store(|s| s.attach_rule_chat(&rule.id, run_id, session.id))
+                .map_err(store_error)?;
+            self.prompt(&session.id, rule.task.trim()).await?;
+            Ok(session)
+        }
+        .await;
+        if result.is_err() {
+            if let Err(err) = self.with_store(|s| s.fail_rule_run(&rule.id, run_id)) {
+                eprintln!("automation {}: could not record failed run: {err}", rule.id);
+            }
+        }
+        result
+    }
+
+    /// The clock: the rule's stored run anchors its interval and prevents
+    /// replay in the same daily minute after a restart. In-memory arming also
+    /// stops a rejected launch from retrying on every tick that minute.
     fn spawn_schedule_engine(self: &Arc<Self>) {
         let supervisor = Arc::clone(self);
         tokio::spawn(async move {
@@ -2530,7 +2619,7 @@ impl Supervisor {
                 });
             }
         }
-        payloads.extend(self.open_turn_boundary(id));
+        payloads.extend(self.open_turn_boundary_with(id, TurnOutcome::Interrupted));
         let _ = self.emit_all(id, payloads);
         let _ = self.with_store(|s| s.retire_pending(id));
         true
@@ -2548,6 +2637,10 @@ impl Supervisor {
     /// an answered decision's working status after the start would read
     /// as closed while the turn runs on.
     fn open_turn_boundary(&self, id: &SessionId) -> Vec<EventPayload> {
+        self.open_turn_boundary_with(id, TurnOutcome::Failed)
+    }
+
+    fn open_turn_boundary_with(&self, id: &SessionId, coarse: TurnOutcome) -> Vec<EventPayload> {
         let boundary = self.with_store(|s| {
             let Ok(session) = s.session(id) else {
                 return None;
@@ -2578,8 +2671,13 @@ impl Supervisor {
             };
             open.then(|| EventPayload::TurnCompleted {
                 turn: current,
-                outcome: "failed".to_string(),
-                coarse: TurnOutcome::Failed,
+                outcome: if coarse == TurnOutcome::Interrupted {
+                    "interrupted"
+                } else {
+                    "failed"
+                }
+                .into(),
+                coarse,
             })
         });
         boundary.into_iter().collect()
@@ -3608,7 +3706,11 @@ impl Supervisor {
         id: &SessionId,
         stopping: bool,
     ) -> Result<(), SupervisorError> {
-        let mut payloads: Vec<EventPayload> = self.open_turn_boundary(id);
+        let mut payloads: Vec<EventPayload> = if stopping {
+            self.open_turn_boundary_with(id, TurnOutcome::Interrupted)
+        } else {
+            self.open_turn_boundary(id)
+        };
         payloads.extend(self.hold_payload(id));
         let alive = self
             .session(id)
@@ -3838,6 +3940,7 @@ mod tests {
                 kind: TriggerKind::Schedule,
                 time: Some("09:00".into()),
                 every_minutes: None,
+                once_at: None,
                 key: None,
             },
             harness: "claude".into(),
@@ -3848,12 +3951,19 @@ mod tests {
             machine,
             task: "a task".into(),
             enabled: true,
+            priority: None,
+            pause_on_failures: false,
+            consecutive_failures: 0,
+            runs: Vec::new(),
             last_chat: None,
             last_run: None,
             created_at: 0,
             updated_at: 0,
         };
-        supervisor.save_rule(rule, None).expect("rule saves").id
+        supervisor
+            .save_rule(rule, None, None)
+            .expect("rule saves")
+            .id
     }
 
     fn interval_rule(every: u32, last_run: Option<i64>, created_at: i64) -> AutomationRule {
@@ -3864,6 +3974,7 @@ mod tests {
                 kind: TriggerKind::Schedule,
                 time: None,
                 every_minutes: Some(every),
+                once_at: None,
                 key: None,
             },
             harness: "claude".into(),
@@ -3874,6 +3985,10 @@ mod tests {
             machine: MachineId::new(),
             task: "a task".into(),
             enabled: true,
+            priority: None,
+            pause_on_failures: false,
+            consecutive_failures: 0,
+            runs: Vec::new(),
             last_chat: None,
             last_run,
             created_at,

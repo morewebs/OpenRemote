@@ -35,10 +35,14 @@ fn slug(name: &str) -> String {
 use crate::events::{Event, EventPayload};
 use crate::ids::{DecisionId, DeviceId, MachineId, ProjectId, RuleId, SessionId};
 use crate::model::{
-    AutomationRule, Decision, DecisionState, GlobalPluginRecord, InstalledPlugin, Machine,
-    MachineStatus, MarketplaceRecord, McpServerEntry, MessageRole, ModelEndpoint, Project, Receipt,
-    ReceiptStatus, Session, SessionStatus,
+    AutomationRule, AutomationRun, AutomationRunStatus, Decision, DecisionState,
+    GlobalPluginRecord, InstalledPlugin, Machine, MachineStatus, MarketplaceRecord, McpServerEntry,
+    MessageRole, ModelEndpoint, Project, Receipt, ReceiptStatus, Session, SessionStatus,
+    TurnOutcome,
 };
+
+pub const RULE_ALREADY_RUNNING: &str = "this rule already has a run in progress";
+const AUTOMATION_HISTORY_LIMIT: usize = 30;
 
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -203,6 +207,7 @@ impl Store {
         let healed = store.heal_logs()?;
         let discovered = store.discover_logs()?;
         let pruned = store.prune_receipts();
+        let recovered_runs = store.reconcile_rule_runs();
         let reconciled = store.reconcile_crashed()?;
         let titled = store.backfill_titles();
         let had_this_machine = store.machines().iter().any(|m| m.this_machine);
@@ -214,6 +219,7 @@ impl Store {
             || healed
             || discovered
             || pruned
+            || recovered_runs
             || reconciled
             || titled
             || !had_this_machine
@@ -1344,8 +1350,15 @@ impl Store {
     pub fn save_rule(&mut self, mut rule: AutomationRule) -> Result<AutomationRule, StoreError> {
         rule.updated_at = crate::now_ms();
         let id = rule.id;
-        self.state.rules.insert(id, rule.clone());
-        self.persist()?;
+        let previous = self.state.rules.insert(id, rule.clone());
+        if let Err(err) = self.persist() {
+            if let Some(previous) = previous {
+                self.state.rules.insert(id, previous);
+            } else {
+                self.state.rules.remove(&id);
+            }
+            return Err(err);
+        }
         Ok(rule)
     }
 
@@ -1356,18 +1369,150 @@ impl Store {
         self.persist()
     }
 
-    /// The rule fired: its chat and time are recorded for the list's
-    /// "ran Mon DD, HH:MM" and the jump to the chat.
-    pub fn record_rule_run(&mut self, id: &RuleId, chat: SessionId) -> Result<(), StoreError> {
+    /// Reserve the run before starting a process. Clock, webhook, and manual
+    /// requests all take this path under the store lock.
+    pub fn begin_rule_run(&mut self, id: &RuleId) -> Result<uuid::Uuid, StoreError> {
+        let mut rule = self.rule(id)?.clone();
+        if !rule.enabled {
+            return Err(StoreError::Conflict("the rule is not enabled".into()));
+        }
+        if rule
+            .runs
+            .first()
+            .is_some_and(|r| r.status == AutomationRunStatus::Running)
+        {
+            return Err(StoreError::Conflict(RULE_ALREADY_RUNNING.into()));
+        }
+        let run_id = uuid::Uuid::new_v4();
+        let started_at = crate::now_ms();
+        rule.runs.insert(
+            0,
+            AutomationRun {
+                id: run_id,
+                status: AutomationRunStatus::Running,
+                started_at,
+                finished_at: None,
+                chat: None,
+                cost_usd: None,
+            },
+        );
+        rule.runs.truncate(AUTOMATION_HISTORY_LIMIT);
+        rule.last_run = Some(started_at);
+        if rule.trigger.once_at.is_some() {
+            rule.enabled = false;
+        }
+        self.save_rule(rule)?;
+        Ok(run_id)
+    }
+
+    pub fn attach_rule_chat(
+        &mut self,
+        id: &RuleId,
+        run_id: uuid::Uuid,
+        chat: SessionId,
+    ) -> Result<(), StoreError> {
         let rule = self
             .state
             .rules
             .get_mut(id)
             .ok_or_else(|| StoreError::NotFound(format!("rule {id}")))?;
+        let run = rule
+            .runs
+            .first_mut()
+            .filter(|r| r.id == run_id)
+            .ok_or_else(|| StoreError::NotFound(format!("automation run {run_id}")))?;
+        run.chat = Some(chat);
         rule.last_chat = Some(chat);
-        rule.last_run = Some(crate::now_ms());
-        rule.updated_at = crate::now_ms();
         self.persist()
+    }
+
+    pub fn fail_rule_run(&mut self, id: &RuleId, run_id: uuid::Uuid) -> Result<(), StoreError> {
+        if let Some(rule) = self.state.rules.get_mut(id) {
+            if Self::finish_rule_run(rule, run_id, AutomationRunStatus::Failed, crate::now_ms()) {
+                self.persist()?;
+            }
+        }
+        Ok(())
+    }
+
+    fn finish_rule_run(
+        rule: &mut AutomationRule,
+        run_id: uuid::Uuid,
+        status: AutomationRunStatus,
+        at: i64,
+    ) -> bool {
+        let Some(run) = rule
+            .runs
+            .first_mut()
+            .filter(|r| r.id == run_id && r.status == AutomationRunStatus::Running)
+        else {
+            return false;
+        };
+        run.status = status;
+        run.finished_at = Some(at);
+        if status == AutomationRunStatus::Failed {
+            rule.consecutive_failures = rule.consecutive_failures.saturating_add(1);
+            if rule.pause_on_failures && rule.consecutive_failures >= 3 {
+                rule.enabled = false;
+            }
+        } else {
+            rule.consecutive_failures = 0;
+        }
+        true
+    }
+
+    fn reconcile_rule_runs(&mut self) -> bool {
+        let mut changed = false;
+        let at = crate::now_ms();
+        for rule in self.state.rules.values_mut() {
+            if let Some(run_id) = rule.runs.first().map(|r| r.id) {
+                changed |= Self::finish_rule_run(rule, run_id, AutomationRunStatus::Unknown, at);
+            }
+        }
+        changed
+    }
+
+    fn apply_rule_run_event(&mut self, event: &Event, at: i64) {
+        let (status, cost) = match &event.payload {
+            EventPayload::TurnCompleted {
+                turn: 0, coarse, ..
+            } => (
+                Some(match coarse {
+                    TurnOutcome::Completed => AutomationRunStatus::Completed,
+                    TurnOutcome::Interrupted => AutomationRunStatus::Interrupted,
+                    TurnOutcome::Failed => AutomationRunStatus::Failed,
+                }),
+                None,
+            ),
+            EventPayload::SessionStatusChanged {
+                status: SessionStatus::Failed,
+                ..
+            } => (Some(AutomationRunStatus::Failed), None),
+            EventPayload::SessionStatusChanged {
+                status: SessionStatus::Stopped,
+                ..
+            } => (Some(AutomationRunStatus::Interrupted), None),
+            EventPayload::UsageCost {
+                turn: Some(0) | None,
+                cost_usd,
+            } if cost_usd.is_finite() && *cost_usd >= 0.0 => (None, Some(*cost_usd)),
+            _ => return,
+        };
+        for rule in self.state.rules.values_mut() {
+            if let Some(run) = rule
+                .runs
+                .iter_mut()
+                .find(|r| r.chat == Some(event.session_id))
+            {
+                if let Some(cost) = cost {
+                    run.cost_usd = Some(cost);
+                } else if let Some(status) = status {
+                    let id = run.id;
+                    Self::finish_rule_run(rule, id, status, at);
+                }
+                break;
+            }
+        }
     }
 
     // ---- projects ----
@@ -1854,6 +1999,20 @@ impl Store {
     }
 
     fn forget_session(&mut self, session_id: &SessionId) -> Result<(), StoreError> {
+        for rule in self.state.rules.values_mut() {
+            if let Some(run) = rule
+                .runs
+                .first()
+                .filter(|r| r.chat.as_ref() == Some(session_id))
+            {
+                Self::finish_rule_run(
+                    rule,
+                    run.id,
+                    AutomationRunStatus::Interrupted,
+                    crate::now_ms(),
+                );
+            }
+        }
         // Its pictures go with it. A picture that can't be removed now is
         // only disk space, never a reason to keep a deleted chat.
         if let Err(e) = self.blobs.release(*session_id) {
@@ -1957,6 +2116,7 @@ impl Store {
     fn apply(&mut self, event: &Event) -> Result<(), StoreError> {
         // The event's own time, so a copy dates the chat by its history.
         let now = event.at.unwrap_or_else(crate::now_ms);
+        self.apply_rule_run_event(event, now);
         match &event.payload {
             EventPayload::SessionCreated { session } => {
                 self.state.sessions.insert(session.id, session.clone());
@@ -2080,6 +2240,38 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("or-core-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn an_unfinished_automation_is_not_replayed_after_restart() {
+        let dir = tempdir();
+        let mut store = Store::open(dir.clone()).unwrap();
+        let id = RuleId::new();
+        let machine = store.ensure_this_machine();
+        let rule: AutomationRule = serde_json::from_value(serde_json::json!({
+            "id": id,
+            "name": "One-time digest",
+            "trigger": {"kind": "schedule", "once_at": crate::now_ms() + 60_000},
+            "harness": "claude",
+            "workspace": dir.as_path(),
+            "machine": machine,
+            "task": "Summarize the latest local changes.",
+            "created_at": crate::now_ms(),
+            "updated_at": crate::now_ms()
+        }))
+        .unwrap();
+        store.save_rule(rule).unwrap();
+        let run_id = store.begin_rule_run(&id).unwrap();
+        assert!(!store.rule(&id).unwrap().enabled);
+        drop(store);
+
+        let mut reopened = Store::open(dir).unwrap();
+        let rule = reopened.rule(&id).unwrap();
+        assert_eq!(rule.runs.len(), 1);
+        assert_eq!(rule.runs[0].id, run_id);
+        assert_eq!(rule.runs[0].status, AutomationRunStatus::Unknown);
+        assert!(!rule.enabled);
+        assert!(reopened.begin_rule_run(&id).is_err());
     }
 
     fn session() -> Session {

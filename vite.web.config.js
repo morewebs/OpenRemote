@@ -10,6 +10,7 @@ import { join } from 'node:path'
 
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { frontendWatch } from './vite.watch.js'
 
 // A static host answers the address with the trailing slash from the folder's
 // `index.html`, so the page a person opens at `/app/` has to carry that name.
@@ -33,7 +34,7 @@ function indexAtTheSiteRoot() {
 
 export default defineConfig({
   base: '/app/',
-  plugins: [react(), indexAtTheSiteRoot()],
+  plugins: [react(), frontendWatch(), indexAtTheSiteRoot()],
   build: {
     outDir: 'dist-web',
     emptyOutDir: true,
@@ -45,11 +46,6 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5176,
     strictPort: true,
-    watch: {
-      ignored: ['**/src-tauri/**', '**/daemon/**', '**/.*.tmpdir/**'],
-      usePolling: true,
-      interval: 400,
-    },
   },
   preview: {
     host: '127.0.0.1',

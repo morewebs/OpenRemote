@@ -2388,7 +2388,11 @@ struct SaveRuleBody {
     machine: String,
     task: String,
     #[serde(default)]
-    enabled: bool,
+    enabled: Option<bool>,
+    #[serde(default)]
+    priority: Option<openremote_core::AutomationPriority>,
+    #[serde(default)]
+    pause_on_failures: bool,
 }
 
 async fn save_rule(State(app): State<Arc<App>>, Json(body): Json<SaveRuleBody>) -> Response {
@@ -2412,14 +2416,18 @@ async fn save_rule(State(app): State<Arc<App>>, Json(body): Json<SaveRuleBody>) 
         workspace: std::path::PathBuf::from(&body.workspace),
         machine: machine_id,
         task: body.task,
-        // the store rules on save; the body's flag only applies to edits
-        enabled: existing.is_none() || body.enabled,
+        // The supervisor applies an explicit enabled change on edit.
+        enabled: true,
+        priority: body.priority,
+        pause_on_failures: body.pause_on_failures,
+        consecutive_failures: 0,
+        runs: Vec::new(),
         last_chat: None,
         last_run: None,
         created_at: openremote_core::now_ms(),
         updated_at: openremote_core::now_ms(),
     };
-    match app.supervisor.save_rule(rule, existing) {
+    match app.supervisor.save_rule(rule, existing, body.enabled) {
         Ok(rule) => {
             let receipt = Receipt {
                 request_id: body.request_id,

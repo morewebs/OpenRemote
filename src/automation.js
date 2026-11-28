@@ -12,6 +12,9 @@ export const CONNECTOR_KINDS = ['pipeline', 'errors', 'review', 'release']
 
 export function whenSentence(trigger) {
   if (trigger?.kind === 'webhook') return 'A webhook arrives'
+  if (Number.isFinite(trigger?.once_at)) {
+    return `Once on ${new Date(trigger.once_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
+  }
   if (trigger?.time) return `Every day at ${trigger.time}`
   if (trigger?.every_minutes) {
     const minutes = trigger.every_minutes
@@ -19,6 +22,8 @@ export function whenSentence(trigger) {
   }
   return 'Every day at 09:00'
 }
+
+export const PRIORITY_LABELS = { essential: 'Essential', recommended: 'Recommended' }
 
 /**
  * The trigger a schedule saves for the cadence the form shows. `daily`
@@ -79,7 +84,7 @@ export const RULE_SEARCH_HINT_FROM = 6
  *  able to match across the boundary between two fields. `harnesses` is the
  *  daemon's list, for a harness this build has no name of its own for. */
 export function ruleParts(rule, harnesses = null) {
-  return [rule?.name, whenSentence(rule?.trigger), harnessLabel(rule?.harness, harnesses)]
+  return [rule?.name, whenSentence(rule?.trigger), harnessLabel(rule?.harness, harnesses), PRIORITY_LABELS[rule?.priority]]
     .filter((part) => typeof part === 'string' && part.length > 0)
     .map((part) => part.toLowerCase())
 }

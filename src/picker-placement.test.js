@@ -29,3 +29,48 @@ test('placement always starts from the anchor, so rerenders cannot move the menu
   assert.equal(first.top,556)
   for(let i=0;i<10;i++) assert.deepEqual(placement.fitPicker(spot,size,viewport,'below'),first)
 })
+
+test('a centered picker clears its chip by four pixels, not the whole composer', () => {
+  const anchor = { left: 970, top: 562, bottom: 585, width: 40, height: 23 }
+  const size = { width: 264, height: 95 }
+  const viewport = { width: 1920, height: 1032 }
+  const result = placement.fitTriggerPicker(anchor, size, viewport, { prefer: 'above', align: 'center' })
+  assert.equal(result.place, 'above')
+  assert.equal(result.left + size.width / 2, anchor.left + anchor.width / 2)
+  assert.equal(result.visualTop + size.height, anchor.top - 4)
+})
+
+test('a picker flips below when there is no room above and clamps at the right edge', () => {
+  const result = placement.fitTriggerPicker(
+    { left: 360, top: 125, bottom: 149, width: 40, height: 24 },
+    { width: 264, height: 95 },
+    { width: 420, height: 320, offsetTop: 48 },
+    { prefer: 'above' },
+  )
+  assert.equal(result.place, 'below')
+  assert.equal(result.left, 148)
+  assert.equal(result.visualTop, 153)
+})
+
+test('an oversized picker scrolls rather than overlapping the trigger', () => {
+  const result = placement.fitTriggerPicker(
+    { left: 48, top: 185, bottom: 209, width: 90, height: 24 },
+    { width: 264, height: 250 },
+    { width: 390, height: 300, offsetTop: 20 },
+  )
+  assert.equal(result.place, 'above')
+  assert.equal(result.left, 48)
+  assert.equal(result.visualTop, 28)
+  assert.equal(result.maxHeight, 153)
+  assert.equal(result.visualTop + result.maxHeight, 181)
+})
+
+test('scrolling a trigger out of view keeps its picker inside the viewport', () => {
+  const result = placement.fitTriggerPicker(
+    { left: 48, top: 1000, bottom: 1024, width: 90, height: 24 },
+    { width: 264, height: 100 },
+    { width: 390, height: 320 },
+  )
+  assert.equal(result.place, 'above')
+  assert.equal(result.visualTop, 212)
+})

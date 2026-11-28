@@ -59,6 +59,7 @@ export function ruleCannotRun(rule, machines, { answered = true } = {}) {
   if (!rule || typeof rule !== 'object') return 'missing'
   if (!sentence(rule.name)) return 'nameless'
   if (rule.enabled !== true) return 'paused'
+  if (rule.runs?.[0]?.status === 'running') return 'in-progress'
   if (!sentence(rule.machine)) return null
   if (!answered) return 'not-answered'
   const rows = Array.isArray(machines) ? machines : []
@@ -156,6 +157,8 @@ export function ruleCannotRunTitle(code) {
   switch (code) {
     case 'paused':
       return 'Enable the rule to run it'
+    case 'in-progress':
+      return 'This rule already has a run in progress'
     case 'nameless':
       return 'This rule has no name'
     case 'missing':

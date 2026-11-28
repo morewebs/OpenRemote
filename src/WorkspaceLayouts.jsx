@@ -68,7 +68,7 @@ export default function WorkspaceLayouts({
         hideSearch
         groups={[]}
         items={items}
-        anchor={{ left: anchor.x, top: anchor.y }}
+        opener={anchor.button}
         place={anchor.above ? 'above' : 'below'}
         onChoose={choose}
         onClose={onClose}

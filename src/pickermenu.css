@@ -15,6 +15,13 @@
     0 16px 44px rgba(0, 0, 0, 0.44);
 }
 
+/* Fit and focus the menu immediately. A fade never moves its hit targets. */
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-motion]) .nc-menu:not(.is-out) {
+    animation: ui-settle var(--motion-menu) var(--motion-out);
+  }
+}
+
 .nc-menu.is-phone .nc-item,
 .nc-menu.is-phone .nc-footer button,
 .nc-menu.is-phone .nc-search {

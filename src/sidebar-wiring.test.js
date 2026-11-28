@@ -61,8 +61,8 @@ test('a registered project with no chats keeps its row and says so', () => {
   // something is waiting. projects.js owns the copy; the view renders parts.
   // The count holds the workers nested under a lead, so it matches the rows.
   assert.ok(
-    source.includes("projectLine({ chats: items.reduce((n, row) => n + 1 + teamSize(row), 0), waiting: waitingIn.get(project.id) ?? 0, ...heldStates(items.flatMap(withTeam)) }, { collapsed: isCollapsed })"),
-    'the head reads its line from the shared rule, its folded rollup counting workers too',
+    source.includes("projectLine({ chats: pinnedCount + items.reduce((n, row) => n + 1 + teamSize(row), 0), waiting: waitingIn.get(project.id) ?? 0, ...heldStates(items.flatMap(withTeam)) }, { collapsed: isCollapsed })"),
+    'the head reads its line from the shared rule, counting pinned chats and workers too',
   )
   assert.ok(
     source.includes("part.kind === 'failed' ? ' is-failed' : ''"),
@@ -75,16 +75,18 @@ test('a registered project with no chats keeps its row and says so', () => {
   )
   const empty = source.indexOf('items.length === 0')
   assert.ok(empty >= 0, 'an empty project has its own state')
+  const emptyLine = source.slice(empty, source.indexOf('</p>', empty))
   assert.ok(
-    source.slice(empty, empty + 400).includes('No chats yet.'),
+    emptyLine.includes('No chats yet.'),
     'and says it in one line rather than reading as an absence',
   )
   // A project whose folder is gone is its own sentence rather than reading as empty:
   // its chats have fallen to the flat list, so "No chats yet" would be the wrong news.
   assert.ok(
-    source.slice(empty, empty + 400).includes("This project's folder is gone"),
+    emptyLine.includes("This project's folder is gone"),
     'and a folder-less project says what happened to it',
   )
+  assert.match(emptyLine, /pinnedCount > 0[\s\S]*Pinned chats are shown above\./)
 })
 
 test('the generic empty lines yield to a registered project', () => {
@@ -96,6 +98,12 @@ test('the generic empty lines yield to a registered project', () => {
     source.includes('grouped.flat.length === 0 && rows.length > 0'),
     'and no line talks about chats outside projects when there are no chats at all',
   )
+})
+
+test('the local sync icon follows the chat name in the title line', () => {
+  const title = source.slice(source.indexOf('className="chat-title-line"'), source.indexOf('{/* What the harness is holding'))
+  assert.match(title, /\{row\.title\}<\/span>\s*\{mode === 'local' && row\.synced && \(/)
+  assert.match(title, /<Cloud[^>]*className="chat-synced"[^>]*aria-label="Syncs to your devices"/)
 })
 
 test('the chat list is one Tab stop, and the arrows walk it', () => {
@@ -113,6 +121,8 @@ test('the chat list is one Tab stop, and the arrows walk it', () => {
   // keyboard is Mod+Shift+A or the palette's row, and leaving the button in
   // the order would double the cost of every row again.
   assert.match(source, /className="chat-more"[\s\S]{0,220}tabIndex=\{-1\}/, 'the actions button stays out of the Tab order')
+  assert.match(source, /aria-keyshortcuts="Shift\+F10"/)
+  assert.match(source, /e\.key === 'ContextMenu' \|\| \(e\.shiftKey && e\.key === 'F10'\)[\s\S]{0,140}openChatMenu\(row, e\.currentTarget\)/)
 })
 test('a row that vanishes under the keyboard hands its place to its neighbour', () => {
   // The roving stop already falls back to the first row; this is the person's
@@ -122,8 +132,8 @@ test('a row that vanishes under the keyboard hands its place to its neighbour', 
   // has touched never takes the keyboard.
   assert.ok(source.includes("const orderKey = order.join('|')"), 'one effect per order, not per render')
   assert.ok(
-    source.includes('if (!held || order.includes(held)) return'),
-    'a row that is still drawn is left exactly where it is',
+    source.includes('if (!held || (order.includes(held) && focusedRowNode.current?.isConnected)) return'),
+    'a row that is still mounted is left exactly where it is',
   )
   assert.ok(
     source.includes('if (document.activeElement && document.activeElement !== document.body) {'),
@@ -201,11 +211,8 @@ test('a search opens the projects it matches, whatever the person folded', () =>
     source.includes('if (folded(project.id)) return []'),
     'the arrows walk into a project the search opened, and skip its folded rows',
   )
-  assert.equal(
-    (source.match(/folded\(project\.id\)/g) ?? []).length,
-    3,
-    'the head, menu and keyboard order ask the same question',
-  )
+  assert.match(source, /const isCollapsed = folded\(project\.id\)/, 'the head uses the same rule')
+  assert.match(source, /if \(!folded\(project\.id\)\) lists\.set/, 'only open lists take placement actions')
 })
 
 test('the folded projects are remembered, and stale ids are forgotten', () => {
@@ -260,7 +267,9 @@ test('a chat row menu offers Move to project, and a refusal keeps the daemon wor
   const menu = source.slice(at, at + 5000)
   assert.match(menu, /label: 'Move to project'/)
   assert.match(menu, /setMoving\(\{ row, at \}\)/)
-  assert.match(source, /const moveTargets = \(row\) => \[/)
+  assert.match(source, /const moveTargets = \(place\) => place\.list/, 'no destinations until the machine answers')
+  assert.match(source, /note=\{movingPlace\.note\}/, 'loading or unreachable is explained in the picker')
+  assert.match(source, /place\.list\.filter\(\(project\) => !folderless\(project\)\)/, 'a project without a folder is not a destination')
   assert.match(source, /\{ id: 'none', name: 'No project' \}/)
   assert.match(source, /<PickerMenu[\s\S]{0,500}label="Move to project"/)
   // The route has one home now: the console's moveChat, through useMoveChat,

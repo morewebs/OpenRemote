@@ -230,9 +230,12 @@ function InstalledPlugins({ onUpdate, onReview }) {
           <div className="pn-list pg-list-full pn-list--tight">
             {found.map((f) => (
               <div className="pn-row pg-found" key={`${f.project}/${f.name}`}>
-                <div>
-                  <div className="pn-name">{pluginTitle(f.name)}</div>
-                  <div className="pn-detail">{reviewWaitingLine(f, nameOf(f.project))}</div>
+                <div className="pg-main">
+                  <PluginIcon name={f.name} />
+                  <div>
+                    <div className="pn-name">{pluginTitle(f.name)}</div>
+                    <div className="pn-detail">{reviewWaitingLine(f, nameOf(f.project))}</div>
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -245,12 +248,15 @@ function InstalledPlugins({ onUpdate, onReview }) {
             ))}
             {pending.map((g) => (
               <div className="pn-row pg-found" key={g.id}>
-                <div>
-                  <div className="pn-name">
-                    {pluginTitle(g.name)}
-                    {g.version && <span className="pg-version">{g.version}</span>}
+                <div className="pg-main">
+                  <PluginIcon name={g.name} id={g.id} category={entries.get(g.id)?.category} />
+                  <div>
+                    <div className="pn-name">
+                      {pluginTitle(g.name)}
+                      {g.version && <span className="pg-version">{g.version}</span>}
+                    </div>
+                    <div className="pn-detail">{reviewWaitingLine({ ...g, kind: 'account' })}</div>
                   </div>
-                  <div className="pn-detail">{reviewWaitingLine({ ...g, kind: 'account' })}</div>
                 </div>
                 {/* Another device's removal only turned it off here: removing it
                     on this device, with its settings and secrets, is this

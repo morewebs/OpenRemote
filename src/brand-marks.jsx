@@ -6,8 +6,7 @@
 // sizes only; every mark stays a trademark of its owner.
 //
 //   claude     Anthropic's asterisk - simple-icons' official path
-//   codex      the OpenAI hexapod (Codex has no mark of its own) -
-//              simple-icons v11.6.0's official OpenAI path
+//   codex      the blue app mark shipped with OpenAI's Codex desktop app
 //   grok       xAI's mark - wikimedia commons XAI-Logo.svg, the four
 //              polygons verbatim, scaled to 24
 //   pi         the pi coding agent's block glyph - pi.dev's own
@@ -17,7 +16,7 @@
 //   freebuff   Freebuff's mark - two green geometric polygons
 
 import { siClaudecode, siOpencode } from 'simple-icons'
-import chatgptUrl from './assets/chatgpt.png'
+import codexUrl from './assets/codex.png'
 import antigravityUrl from './assets/antigravity.png'
 
 // simple-icons dropped the OpenAI mark in v12; this is their last
@@ -71,8 +70,7 @@ function ImageMark({ src, title }) {
 }
 
 export function CodexMark() {
-  // The white ChatGPT knot, the mark people know the models by.
-  return <ImageMark src={chatgptUrl} title="ChatGPT" />
+  return <ImageMark src={codexUrl} title="Codex" />
 }
 
 export function GrokMark() {
@@ -140,10 +138,9 @@ export function FreebuffMark() {
 // inside its box so the ink lands visually equal across the set; it is
 // optical balancing only, never a redraw.
 const MARKS = {
-  // The claudecode glyph is airy - its blocks read faint at a distance,
-  // so its ink scales up hardest; grok's four thin slashes follow.
+  // Scale up airy marks and compensate for transparent padding in Codex's image.
   claude: { M: ClaudeMark, optical: 1.15 },
-  codex: { M: CodexMark, optical: 0.94 },
+  codex: { M: CodexMark, optical: 1.12 },
   grok: { M: GrokMark, optical: 1.1 },
   pi: { M: PiMark, optical: 0.9 },
   opencode: { M: OpencodeMark, optical: 1 },

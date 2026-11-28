@@ -56,13 +56,25 @@ export function orderProjects(projects, rows, preferences = {}) {
 }
 
 export function moveProject(displayed, id, delta, preferences = {}) {
-  const list = [...displayed]
-  const at = list.findIndex(p => p.id === id)
-  const to = at + delta
+  const at = displayed.findIndex(p => p.id === id)
+  const neighbor = displayed[at + delta]
+  if (!neighbor) return preferences
+  return placeProject(displayed, id, neighbor.id, delta < 0 ? 'before' : 'after', preferences)
+}
+
+export function placeProject(displayed, id, targetId, side, preferences = {}) {
+  if (id === targetId || (side !== 'before' && side !== 'after')) return preferences
   const pins = new Set(preferences.pins ?? [])
-  if (at < 0 || to < 0 || to >= list.length || pins.has(id) !== pins.has(list[to].id)) return preferences
-  ;[list[at], list[to]] = [list[to], list[at]]
-  return { ...preferences, sort: 'manual', order: list.map(p => p.id) }
+  if (pins.has(id) !== pins.has(targetId)) return preferences
+  const order = displayed.map(p => p.id)
+  const at = order.indexOf(id)
+  const target = order.indexOf(targetId)
+  if (at < 0 || target < 0) return preferences
+  const insert = target + Number(side === 'after') - Number(at < target)
+  if (insert === at) return preferences
+  order.splice(at, 1)
+  order.splice(insert, 0, id)
+  return { ...preferences, sort: 'manual', order }
 }
 
 export function filterProjectRows(projects, rows, query = '', projectId = null) {

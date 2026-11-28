@@ -30,16 +30,33 @@
   min-width: 0;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .pane-switch,
-  .sb-mode-fade {
-    animation: none;
+@media (prefers-reduced-motion: no-preference) {
+  /* These wrappers mount for navigation, not for incoming chat updates. */
+  html:not([data-reduce-motion]) .pane-switch,
+  html:not([data-reduce-motion]) .sb-mode-fade {
+    --motion-from: 0.48;
+    animation: ui-settle var(--motion-view) var(--motion-out);
+  }
+
+  html:not([data-reduce-motion]) .chat-undo {
+    animation: ui-settle var(--motion-view) var(--motion-out);
+  }
+
+  html:not([data-reduce-motion]) .project-caret {
+    transition: transform var(--motion-view) var(--motion-out);
+  }
+
+  html:not([data-reduce-motion]) .project-chat-list[data-project-reveal] {
+    animation: sb-project-reveal var(--motion-view) var(--motion-out);
   }
 }
 
-html[data-reduce-motion] .pane-switch,
-html[data-reduce-motion] .sb-mode-fade {
-  animation: none;
+/* The rows take their final space immediately. Only their paint settles. */
+@keyframes sb-project-reveal {
+  from {
+    opacity: 0.4;
+    translate: 0 -5px;
+  }
 }
 
 .main {
@@ -289,6 +306,15 @@ button:active,
   padding: 3px 8px 6px;
 }
 
+/* Group spacing and an inset distinguish project chats without extra chrome. */
+html:not([data-density='compact']) .app-frame:not(.is-mobile) .sb-list {
+  --sb-list-row-height: 34px;
+  --sb-chat-gap: 2px;
+  --sb-project-gap: 8px;
+  --sb-project-chat-inset: 8px;
+  --sb-chats-section-gap: 14px;
+}
+
 .sb-list::-webkit-scrollbar {
   width: 8px;
 }
@@ -336,7 +362,6 @@ button:active,
   place-items: center;
   width: 14px;
   color: var(--text-3);
-  transition: transform 0.15s ease;
 }
 
 .project-caret.closed {
@@ -440,7 +465,35 @@ button:active,
 }
 
 .sb-chats-title {
-  margin-top: 4px;
+  margin-top: var(--sb-chats-section-gap, 4px);
+  margin-bottom: var(--sb-chat-gap, 0px);
+}
+
+.sb-pinned {
+  padding-bottom: 6px;
+  margin-bottom: 5px;
+  border-bottom: 1px solid var(--line);
+}
+
+.sb-pinned-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: var(--sb-row-radius);
+}
+
+.sb-pin-drop-label {
+  margin-inline-start: auto;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.sb-pinned-head[data-pin-drop='true'] {
+  color: var(--text-1);
+  background: var(--bg-hover);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 /* The group of chats waiting on a person, above Projects. It takes no space
@@ -479,7 +532,23 @@ button:active,
 .project {
   position: relative;
   margin-top: 2px;
-  --sb-project-height: var(--sb-row-height);
+  --sb-project-height: var(--sb-list-row-height, var(--sb-row-height));
+}
+
+.project + .project {
+  margin-top: var(--sb-project-gap, 2px);
+}
+
+.project-head[draggable='true'] {
+  cursor: grab;
+}
+
+.project[data-project-dragging='true'] {
+  opacity: 0.55;
+}
+
+.project-chat-list > .chat-item {
+  margin-inline-start: var(--sb-project-chat-inset, 0px);
 }
 
 /* Chat rows inside a project have their own actions. Only the heading
@@ -617,7 +686,7 @@ button:active,
   gap: 8px;
   align-items: center;
   width: 100%;
-  min-height: var(--sb-row-height);
+  min-height: var(--sb-list-row-height, var(--sb-row-height));
   padding: 3px 8px;
   border: 0;
   border-radius: var(--sb-row-radius);
@@ -627,13 +696,9 @@ button:active,
   cursor: pointer;
 }
 
-/* The setting can tighten the list another step without shrinking its text. */
+/* Compact density keeps the shorter rows without shrinking their text. */
 html[data-density='compact'] :not(.is-mobile) > .sidebar .chat-row {
   min-height: max(var(--sb-action-size), 26px);
-}
-
-html[data-density='compact'] :not(.is-mobile) > .sidebar .chat-row .agent-avatar {
-  --avatar-size: 20px;
 }
 
 /* Since you last looked: one white-alpha tint step, below hover (4.5%) and
@@ -733,6 +798,15 @@ html[data-density='compact'] :not(.is-mobile) > .sidebar .chat-row .agent-avatar
   color: var(--text-3);
 }
 
+.chat-project-name {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* The Show N more line: quiet like an empty line but a control, so it sits
    in the list's column at the row's own left edge. */
 .sb-more {
@@ -753,6 +827,11 @@ html[data-density='compact'] :not(.is-mobile) > .sidebar .chat-row .agent-avatar
 .sb-more:hover {
   background: var(--bg-hover);
   color: var(--text-2);
+}
+
+.project-chat-list > .sb-more {
+  width: calc(100% - var(--sb-project-chat-inset, 0px));
+  margin-inline-start: var(--sb-project-chat-inset, 0px);
 }
 
 /* What a waiting harness is asking, one line under the title and quieter
@@ -806,25 +885,32 @@ html[data-density='compact'] :not(.is-mobile) > .sidebar .chat-row .agent-avatar
 }
 
 .sb-foot {
-  padding: 2px 8px;
+  --sb-foot-icon-size: 18px;
+  --sb-foot-target: 32px;
+  flex: none;
+  padding: 4px 8px;
   border-top: 1px solid var(--line);
 }
 
-/* The footer's icon row: account, mobile, metrics, settings. Keep the
-   desktop strip compact; the phone overrides retain larger touch targets. */
 .sb-foot-row {
   display: flex;
-  justify-content: space-evenly;
+  align-items: center;
+  justify-content: space-between;
   gap: 4px;
 }
 
-.sb-icon-btn {
-  display: inline-flex;
+.sb-foot-tools {
+  display: flex;
+  gap: 2px;
+}
+
+.sb-foot-shortcut {
+  display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
-  position: relative;
-  width: 40px;
-  height: var(--sb-row-height);
+  min-width: var(--sb-foot-target);
+  min-height: var(--sb-foot-target);
   padding: 0;
   border: 0;
   border-radius: var(--sb-row-radius);
@@ -833,37 +919,72 @@ html[data-density='compact'] :not(.is-mobile) > .sidebar .chat-row .agent-avatar
   cursor: pointer;
 }
 
-.sb-icon-btn svg {
-  width: 18px;
-  height: 18px;
+/* Account is a destination; the icons beside it are utility controls. */
+.sb-foot-shortcut[data-labeled] {
+  justify-content: flex-start;
+  gap: 8px;
+  padding-inline: 8px;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 500;
 }
 
-.sb-icon-btn:hover,
-.sb-icon-btn.on {
+.sb-foot-shortcut[data-labeled] .sb-foot-icon {
+  color: var(--text-2);
+}
+
+.sb-foot-icon {
+  position: relative;
+  flex: none;
+  width: var(--sb-foot-icon-size);
+  height: var(--sb-foot-icon-size);
+}
+
+.sb-foot-icon > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-motion]) .sb-foot-shortcut .sb-foot-icon > svg {
+    transition: scale 100ms var(--motion-out);
+  }
+
+  html:not([data-reduce-motion]) .sb-foot-shortcut:active .sb-foot-icon > svg {
+    scale: 0.86;
+  }
+}
+
+.sb-foot-shortcut:hover {
   background: var(--bg-hover);
   color: var(--text-1);
 }
 
-/* The online phone's green wins over hover and the pressed state
-   alike: the status is the fact, not the chrome. */
-.sb-icon-btn.sb-phone--online,
-.sb-icon-btn.sb-phone--online:hover,
-.sb-icon-btn.sb-phone--online.on {
-  background: var(--green);
-  color: #0a0c0f;
+.sb-foot-shortcut:is([aria-current='page'], [aria-expanded='true']) {
+  background: var(--bg-active);
+  color: var(--text-1);
 }
 
-/* The Mobile tile's phone status, as color not words: a reachable
-   phone tints the tile the app's green with a black glyph (life), an
-   away one keeps the tile quiet with a hollow dot in its corner. */
+.sb-foot-shortcut:is([aria-current='page'], [aria-expanded='true']) .sb-foot-icon {
+  color: var(--accent);
+}
+
+/* Status belongs to the icon, not the button's selected state. */
 .sb-phone-dot {
   position: absolute;
-  top: 5px;
-  right: 5px;
+  top: 0;
+  left: calc(100% + 1px);
   width: 6px;
   height: 6px;
-  border-radius: 9999px;
-  border: 1.5px solid var(--dot-idle);
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--text-3);
+}
+
+.sb-phone-dot[data-online='true'] {
+  background: currentColor;
+  color: var(--green);
 }
 
 html[data-reduce-motion] .ab-bar span,
@@ -1105,8 +1226,36 @@ of the list rather than as a banner that arrived from somewhere else. */
 }
 
 /* Chat text uses the full row until its actions are revealed. */
-.chat-item {
+.chat-item,
+.chat-branch {
   position: relative;
+}
+
+.chat-item[data-dragging='true'] {
+  opacity: 0.55;
+}
+
+:is(.project, .chat-item, .chat-branch)[data-insertion]::after {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 4px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  content: '';
+  pointer-events: none;
+}
+
+[data-insertion='before']::after {
+  top: -1px;
+}
+
+[data-insertion='after']::after {
+  bottom: -1px;
+}
+
+.chat-item + .chat-item {
+  margin-top: var(--sb-chat-gap, 0px);
 }
 
 .chat-more {
@@ -1132,9 +1281,42 @@ of the list rather than as a banner that arrived from somewhere else. */
   }
 }
 
+.chat-quick-pin {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  inset-block: 0;
+  inset-inline-end: calc(var(--sb-action-size) + 3px);
+  width: var(--sb-action-size);
+  height: var(--sb-action-size);
+  margin-block: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-3);
+  visibility: hidden;
+  cursor: pointer;
+}
+
+.chat-quick-pin:hover,
+.chat-quick-pin:focus-visible {
+  color: var(--text-1);
+  background: var(--bg-hover);
+}
+
+/* Keep the sync mark still even when a long title is already truncated. */
+.app-frame:not(.is-mobile) .chat-item:is(:hover, :focus-within, [data-menu-open='true'], :has(.chat-synced)) > .chat-row {
+  padding-inline-end: calc(2 * var(--sb-action-size) + 6px);
+}
+
+.app-frame:not(.is-mobile) .chat-item:is(:hover, :focus-within, [data-menu-open='true']) > .chat-quick-pin {
+  visibility: visible;
+}
+
 /* Touch has no hover. Leave room for the actions instead of covering the title. */
 .app-frame.is-mobile .chat-item > .chat-row {
-  min-height: 44px;
+  min-height: 52px;
   padding-right: 50px;
 }
 
@@ -1187,7 +1369,7 @@ of the list rather than as a banner that arrived from somewhere else. */
   right: 7px;
 }
 
-/* Phone touch sizes. Desktop keeps the compact rows above. */
+/* Phone touch sizes are independent of desktop list spacing. */
 .app-frame.is-mobile .sidebar {
   --sb-row-height: 48px;
   --sb-row-radius: 12px;
@@ -1227,6 +1409,7 @@ of the list rather than as a banner that arrived from somewhere else. */
 }
 
 html[data-density='compact'] .app-frame.is-mobile .chat-row {
+  min-height: var(--sb-row-height);
   padding-block: 6px;
 }
 
@@ -1234,15 +1417,14 @@ html[data-density='compact'] .app-frame.is-mobile .chat-row {
   font-size: 16px;
 }
 
-.app-frame.is-mobile .sb-icon-btn {
-  width: 48px;
-  height: 48px;
-  border-radius: 10px;
+.app-frame.is-mobile .sb-foot {
+  --sb-foot-icon-size: 20px;
+  --sb-foot-target: 48px;
 }
 
-.app-frame.is-mobile .sb-icon-btn svg {
-  width: 24px;
-  height: 24px;
+.app-frame.is-mobile .sb-foot-shortcut[data-labeled] {
+  gap: 6px;
+  padding-inline-end: 4px;
 }
 
 /* A list holding something unread lifts one text tier - the quietest way to

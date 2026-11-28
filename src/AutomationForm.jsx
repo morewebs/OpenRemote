@@ -12,7 +12,7 @@ import { modelMaker } from './model-maker.js'
 import { ModelMark } from './model-marks.jsx'
 import { projectName } from './projects.js'
 import { formDiffers } from './form-dirty.js'
-import { chosenEffort, scheduleTrigger, whenSentence } from './automation.js'
+import { chosenEffort, scheduleTrigger } from './automation.js'
 import { carrySetup, restoreFromCatalog } from './harness-carry.js'
 import { ruleMachineState } from './rule-run.js'
 import { jobSourceLine } from './chat-to-job.js'
@@ -34,6 +34,9 @@ const MINUTES = ['00', '15', '30', '45']
 
 const CADENCES = [
   { id: 'daily', name: 'Every day' },
+  { id: 'once', name: 'Once' },
+  { id: '1', name: 'Every minute' },
+  { id: '5', name: 'Every 5 minutes' },
   { id: '15', name: 'Every 15 minutes' },
   { id: '30', name: 'Every 30 minutes' },
   { id: '60', name: 'Every 60 minutes' },
@@ -45,6 +48,12 @@ function splitTime(value) {
   return match ? [match[1], match[2]] : ['09', '00']
 }
 
+function localDateTime(at) {
+  if (!Number.isFinite(at)) return ''
+  const date = new Date(at)
+  return new Date(at - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+}
+
 export default function AutomationForm({ rule, onClose }) {
   useBack(true, onClose)
   const panelRef = useRef(null)
@@ -54,7 +63,6 @@ export default function AutomationForm({ rule, onClose }) {
     modelsFor,
     projects,
     saveAutomation,
-    enableAutomation,
     api,
   } = useConsole()
   // A saved rule carries its id (an edit); a prefilled draft from the
@@ -78,8 +86,12 @@ export default function AutomationForm({ rule, onClose }) {
   // A schedule fires daily at its time, or on an interval. The two are
   // exclusive in the body; the form shows one at a time.
   const [cadence, setCadence] = useState(
-    rule?.trigger?.every_minutes ? String(rule.trigger.every_minutes) : 'daily',
+    rule?.trigger?.once_at != null ? 'once'
+      : rule?.trigger?.every_minutes ? String(rule.trigger.every_minutes) : 'daily',
   )
+  const [once, setOnce] = useState(() => localDateTime(rule?.trigger?.once_at))
+  const [priority, setPriority] = useState(rule?.priority ?? null)
+  const [pauseOnFailures, setPauseOnFailures] = useState(rule?.pause_on_failures ?? false)
   const [harness, setHarness] = useState(rule?.harness ?? available[0]?.id ?? null)
   const [model, setModel] = useState(rule?.model ?? null)
   // The rule's effort tier - the picked model's own word, carried to the
@@ -182,13 +194,9 @@ export default function AutomationForm({ rule, onClose }) {
   // render. `dirty` is then a comparison, not a flag each setter has to
   // remember to raise: a field added later is covered by adding it here.
   const opened = useRef(null)
-  if (opened.current === null) {
-    opened.current = { name, kind, time, cadence, harness, model, effort, permission, machineId, workspace, task, enabled }
-  }
-  const dirty = formDiffers(
-    { name, kind, time, cadence, harness, model, effort, permission, machineId, workspace, task, enabled },
-    opened.current,
-  )
+  const fields = { name, kind, time, cadence, once, harness, model, effort, permission, machineId, workspace, task, enabled, priority, pauseOnFailures }
+  if (opened.current === null) opened.current = fields
+  const dirty = formDiffers(fields, opened.current)
   const [closeHint, setCloseHint] = useState(false)
 
   // Closing the form by the way out is still a cancel; closing it by the
@@ -261,6 +269,9 @@ export default function AutomationForm({ rule, onClose }) {
   const matchedProject =
     (projects ?? []).find((p) => p.folders.includes(workspace)) ?? null
   const noProjects = (projects ?? []).length === 0
+  const onceAt = once === localDateTime(rule?.trigger?.once_at) && rule?.trigger?.once_at != null
+    ? rule.trigger.once_at
+    : Date.parse(once)
   const ready =
     name.trim() &&
     task.trim() &&
@@ -268,7 +279,8 @@ export default function AutomationForm({ rule, onClose }) {
     harness &&
     machineId &&
     !machineGone &&
-    (kind !== 'schedule' || cadence !== 'daily' || time.trim())
+    (kind !== 'schedule' || cadence !== 'daily' || time.trim()) &&
+    (kind !== 'schedule' || cadence !== 'once' || Number.isFinite(onceAt))
 
   const openPicker = (kind_) => (e) => setPicker({ kind: kind_, x: e.clientX, y: e.clientY })
 
@@ -277,12 +289,15 @@ export default function AutomationForm({ rule, onClose }) {
     setBusy(true)
     setError(null)
     try {
-      const saved = await saveAutomation({
-        ...(editing ? { id: rule.id, enabled } : {}),
+      await saveAutomation({
+        ...(editing ? { id: rule.id } : {}),
+        ...(editing && enabled !== opened.current.enabled ? { enabled } : {}),
         name: name.trim(),
         trigger:
           kind === 'schedule'
-            ? scheduleTrigger(cadence, time.trim())
+            ? (cadence === 'once'
+                ? { kind: 'schedule', once_at: onceAt }
+                : scheduleTrigger(cadence, time.trim()))
             : {
                 kind,
                 ...(rule?.trigger?.key ? { key: rule.trigger.key } : {}),
@@ -294,9 +309,9 @@ export default function AutomationForm({ rule, onClose }) {
         workspace: workspace.trim(),
         machine: machineId,
         task: task.trim(),
+        priority,
+        pause_on_failures: pauseOnFailures,
       })
-      // The form's own switch only rules edits; a create starts enabled.
-      if (editing && saved?.enabled !== enabled) await enableAutomation(saved.id, enabled)
       onClose()
     } catch (err) {
       setError(errorCopy(err))
@@ -385,9 +400,7 @@ export default function AutomationForm({ rule, onClose }) {
                   onClick={openPicker('cadence')}
                   title="How often the rule fires"
                 >
-                  {cadence === 'daily'
-                    ? 'Every day'
-                    : whenSentence({ kind: 'schedule', every_minutes: Number(cadence) })}
+                  {cadenceOptions.find((option) => option.id === cadence)?.name}
                   <CaretDown size={10} />
                 </button>
                 {picker?.kind === 'cadence' && (
@@ -482,6 +495,15 @@ export default function AutomationForm({ rule, onClose }) {
                 )}
               </span>
             )}
+            {kind === 'schedule' && cadence === 'once' && (
+              <input
+                className="af-date"
+                type="datetime-local"
+                aria-label="Run date and time"
+                value={once}
+                onChange={(event) => setOnce(event.target.value)}
+              />
+            )}
           </div>
           {/* The daemon reads the local clock and arms a daily rule for its
               exact minute (supervisor.rs, schedule_due): a minute it was not
@@ -491,7 +513,9 @@ export default function AutomationForm({ rule, onClose }) {
             <p className="af-when-note">
               {cadence === 'daily'
                 ? "Uses this computer's clock. If OpenRemote is closed or the computer is asleep at that time, that day's run is skipped."
-                : 'Counts from the last run. If OpenRemote was closed, it runs once when it is open again.'}
+                : cadence === 'once'
+                  ? 'Runs once, then switches off. Run now uses up the scheduled run.'
+                  : 'Counts from the start of the last run. If a run is still active, the rule waits.'}
             </p>
           )}
           {kind === 'webhook' && (
@@ -753,6 +777,27 @@ export default function AutomationForm({ rule, onClose }) {
             placeholder="What the chat should start with"
             spellCheck={false}
           />
+        </div>
+
+        <div className="af-section">
+          <div className="af-label">Priority</div>
+          <div className="af-priorities" role="group" aria-label="Priority">
+            {[[null, 'None'], ['essential', 'Essential'], ['recommended', 'Recommended']].map(([value, label]) => (
+              <button
+                key={label}
+                type="button"
+                className={`af-chip${value === priority ? ' on' : ''}`}
+                aria-pressed={value === priority}
+                onClick={() => setPriority(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <label className="af-pause-option">
+            <input type="checkbox" checked={pauseOnFailures} onChange={(event) => setPauseOnFailures(event.target.checked)} />
+            Pause after three consecutive failures
+          </label>
         </div>
 
         {error && <p className="af-error">{error}</p>}

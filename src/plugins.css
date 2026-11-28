@@ -821,20 +821,11 @@ html[data-reduce-motion] .pg-stage {
   overflow: hidden;
 }
 
-.pg-icon-monogram {
-  font-family: 'Geist Mono', monospace;
-  font-weight: 500;
-  color: var(--text-2);
-  letter-spacing: 0.5px;
-  line-height: 1;
-}
-
-.pg-icon-svg {
+.pg-icon-image {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  border-radius: 8px;
+  object-fit: contain;
 }
 
 .pg-update {

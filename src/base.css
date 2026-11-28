@@ -21,11 +21,20 @@
   --red: #f87171;
   --dot-idle: #4a525c;
   --radius: 12px;
+  --motion-menu: 160ms;
+  --motion-view: 180ms;
+  --motion-dialog: 200ms;
+  --motion-out: cubic-bezier(0.2, 0.65, 0.3, 1);
   --font-sans: 'Inter', -apple-system, 'Segoe UI', system-ui, sans-serif;
   /* The sheets already read var(--font-mono, 'Geist Mono', ...) and fell back
      to the stack below; naming it here makes the fallback unreachable and the
      contract's mono family one token, the way the sans family already is. */
   --font-mono: 'Geist Mono', ui-monospace, Consolas, monospace;
+}
+
+/* Surface fades leave layout and hit targets in place. */
+@keyframes ui-settle {
+  from { opacity: var(--motion-from, 0.35); }
 }
 
 * {

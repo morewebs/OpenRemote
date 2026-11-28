@@ -1,18 +1,12 @@
-// The sidebar's list rules, pure so they are tested without a DOM: what a pin
-// does to a list, how many chats a project shows before "Show N more", and
-// where a pinned row sits while the rest of the list is paged.
-//
-// Pins are this device's own arrangement (the same shelf as the seen map and
-// the folded projects): the list order is newest activity first, and a pinned
-// chat leaves that order for the top of its own project in the order it was
-// pinned, newest pin first, so a pin is where it was just put. A pin whose chat
-// is gone - deleted, archived, or moved to another project - is skipped by the
-// list it is not in and appears in the list it moved to, because each group is
-// planned from its own rows.
+// Sidebar arrangement is a device-local view preference, not chat metadata.
+// A saved ID can be missing from this view (archived, waiting or on another
+// device), so displaying and reordering a list never prunes those IDs.
 
 import { heldStates } from './projects.js'
 
 const PIN_KEY = 'openremote-pinned-chats'
+const ORDER_KEY = 'openremote-chat-order'
+const validIds = (value) => [...new Set((Array.isArray(value) ? value : []).filter((id) => typeof id === 'string' && id))]
 
 // Five per project: a head, its chats and the next head within one glance; a
 // sixth row is where the column starts pushing the next project out of view.
@@ -21,14 +15,10 @@ const PIN_KEY = 'openremote-pinned-chats'
 export const PROJECT_PAGE = 5
 export const CHATS_PAGE = 15
 
-/** The pinned ids, newest first, repaired: strings only, no duplicates. */
+/** Pins in shelf order, repaired: strings only, no duplicates. */
 export function loadPins() {
   try {
-    const raw = JSON.parse(localStorage.getItem(PIN_KEY) ?? '[]')
-    if (!Array.isArray(raw)) return []
-    const out = []
-    for (const id of raw) if (typeof id === 'string' && id && !out.includes(id)) out.push(id)
-    return out
+    return validIds(JSON.parse(localStorage.getItem(PIN_KEY) ?? '[]'))
   } catch {
     return []
   }
@@ -36,7 +26,7 @@ export function loadPins() {
 
 export function storePins(pins) {
   try {
-    localStorage.setItem(PIN_KEY, JSON.stringify((pins ?? []).filter((id) => typeof id === 'string' && id)))
+    localStorage.setItem(PIN_KEY, JSON.stringify(validIds(pins)))
   } catch {
     /* storage unavailable: the pins last this run */
   }
@@ -58,25 +48,84 @@ export function pinnedRows(rows, pins) {
   return (pins ?? []).map((id) => byId.get(id)).filter(Boolean)
 }
 
+/** Waiting rows have already been taken out by the caller. */
+export function splitPinnedRows(rows, pins) {
+  const kept = new Set(pins)
+  return { pinned: pinnedRows(rows, pins), regular: rows.filter((row) => !kept.has(row.id)) }
+}
+
+function normalizeOrders(value) {
+  const entries = []
+  for (const [key, ids] of Object.entries(value ?? {})) {
+    if (!/^(local|cloud):(flat|project:.+)$/.test(key)) continue
+    const order = validIds(ids)
+    if (order.length) entries.push([key, order])
+  }
+  return Object.fromEntries(entries)
+}
+
+export function loadChatOrders() {
+  try { return normalizeOrders(JSON.parse(localStorage.getItem(ORDER_KEY) ?? '{}')) } catch { return {} }
+}
+
+export function storeChatOrders(orders) {
+  try { localStorage.setItem(ORDER_KEY, JSON.stringify(normalizeOrders(orders))) } catch { /* Keep the in-memory order. */ }
+}
+
+// Activity still orders unplaced chats, after the rows the user has arranged.
+export function arrangeChatRows(rows, order) {
+  if (!order?.length) return rows
+  const rank = new Map(order.map((id, i) => [id, i]))
+  return [...rows].sort((a, b) => (rank.get(a.id) ?? order.length) - (rank.get(b.id) ?? order.length))
+}
+
+function placeId(ids, id, target, side, insert = false) {
+  if (!id || id === target || (target != null && !['before', 'after'].includes(side))) return ids
+  const at = ids.indexOf(id)
+  if (at < 0 && !insert) return ids
+  const next = ids.filter((other) => other !== id)
+  const anchor = target == null ? 0 : next.indexOf(target)
+  if (anchor < 0) return ids
+  const to = anchor + Number(target != null && side === 'after')
+  if (to === at) return ids
+  next.splice(to, 0, id)
+  return next
+}
+
+export function placePin(pins, id, target = null, side = 'before') {
+  return placeId(pins, id, target, side, true)
+}
+
+export function reorderChatRows(order, rows, id, target, side) {
+  const displayed = arrangeChatRows(rows, order).map((row) => row.id)
+  if (!target || placeId(displayed, id, target, side) === displayed) return order
+  const known = new Set(order)
+  return placeId([...order, ...displayed.filter((chatId) => !known.has(chatId))], id, target, side)
+}
+
+/** Placing a row never changes its project; that is a separate drop target. */
+export function chatDropIntent(source, target, searching = false) {
+  if (searching || !source?.id || !target?.group || source.id === target.id) return null
+  if (target.id != null && !['before', 'after'].includes(target.side)) return null
+  if (target.group === 'pinned') return source.waiting ? null : 'pin'
+  return source.group === target.group && target.id ? 'reorder' : null
+}
+
 /**
- * One list as the sidebar draws it. `items` are the group's rows in list
- * order; a pinned row leaves them for `pinned`, so it is never drawn twice.
- * The rest show the first `page` of them, or all of them once the person asked
- * for more (`expanded`, for this session); a row `keep` names - the chat that
- * is open - stays visible wherever it sits. `next` is how many rows are left
+ * One regular list as the sidebar draws it, after splitting out pinned rows.
+ * Show the first `page`, or all of them once the person asked for more
+ * (`expanded`, for this session); any row `keep` names stays visible wherever
+ * it sits. `next` is how many rows are left
  * out, so the "Show N more" line never names a number the press will not show,
  * and `hidden` are those rows, for the line's hint (`moreHint`).
  */
-export function planList(items, { pins = [], page = PROJECT_PAGE, expanded = false, keep = () => false } = {}) {
+export function planList(items, { page = PROJECT_PAGE, expanded = false, keep = () => false } = {}) {
   const list = items ?? []
-  const pinnedIds = new Set(pins ?? [])
-  const pinned = pinnedRows(list, pins)
-  const rest = list.filter((row) => !pinnedIds.has(row.id))
-  const limit = expanded ? rest.length : Math.max(0, page)
-  const shown = rest.filter((row, i) => i < limit || keep(row))
+  const limit = expanded ? list.length : Math.max(0, page)
+  const shown = list.filter((row, i) => i < limit || keep(row))
   const shownIds = new Set(shown.map((row) => row.id))
-  const hidden = rest.filter((row) => !shownIds.has(row.id))
-  return { pinned, shown, hidden, next: hidden.length }
+  const hidden = list.filter((row) => !shownIds.has(row.id))
+  return { shown, hidden, next: hidden.length }
 }
 
 /**

@@ -1,165 +1,122 @@
-// 36×36px (or custom size) visual identity tile for a plugin. Renders an
-// official brand mark when recognized, a category fallback icon if no
-// monogram is available, or a clean 2-letter monogram.
-//
-// Nothing here is fetched. A plugin's homepage is a string the catalog
-// carries, and resolving it to a remote avatar would tell whoever serves
-// that image which plugins this computer has listed - so the tile is drawn
-// from the brand mark, the category, or the monogram, all of them local.
-// The desktop shell's CSP already refused such a request; the web console
-// had no CSP, so the request was really sent.
-
 import {
   AmazonLogo,
   AndroidLogo,
+  BookOpen,
+  ChartLine,
+  CloudArrowUp,
   Code,
   Cpu,
   Database,
-  FigmaLogo,
   FilePdf,
+  FigmaLogo,
+  GitCommit,
   GithubLogo,
   GitlabLogo,
+  GitPullRequest,
   Lightning,
+  MapPin,
+  MathOperations,
+  Microphone,
   Palette,
+  PuzzlePiece,
   ShieldCheck,
   SlackLogo,
+  Terminal,
+  TestTube,
   Wrench,
 } from '@phosphor-icons/react'
-import { siDocker, siJupyter, siPython } from 'simple-icons'
-import { pluginInitials, resolvePluginBrand } from './plugins.js'
-import { FREEBUFF_POLYGONS } from './brand-marks.jsx'
+import { HarnessMark } from './brand-marks.jsx'
+import { PLUGIN_LOGO_PATHS } from './plugin-logo-paths.js'
+import { resolvePluginMark } from './plugins.js'
 
-const BRAND_ICONS = {
-  github: ({ size }) => <GithubLogo size={size} />,
-  gitlab: ({ size }) => <GitlabLogo size={size} />,
-  docker: ({ size }) => (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      role="img"
-      aria-label="Docker"
-      className="pg-icon-svg"
-    >
-      <path d={siDocker.path} />
-    </svg>
-  ),
-  android: ({ size }) => <AndroidLogo size={size} />,
-  aws: ({ size }) => <AmazonLogo size={size} />,
-  slack: ({ size }) => <SlackLogo size={size} />,
-  pdf: ({ size }) => <FilePdf size={size} />,
-  jupyter: ({ size }) => (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      role="img"
-      aria-label="Jupyter"
-      className="pg-icon-svg"
-    >
-      <path d={siJupyter.path} />
-    </svg>
-  ),
-  python: ({ size }) => (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      role="img"
-      aria-label="Python"
-      className="pg-icon-svg"
-    >
-      <path d={siPython.path} />
-    </svg>
-  ),
-  figma: ({ size }) => <FigmaLogo size={size} />,
-  freebuff: ({ size }) => (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 12.74 77.18 77.19"
-      fill="currentColor"
-      role="img"
-      aria-label="Freebuff"
-      className="pg-icon-svg"
-    >
-      {FREEBUFF_POLYGONS.map((points) => (
-        <polygon key={points} points={points} />
-      ))}
-    </svg>
-  ),
+// Draw from bundled marks and glyphs. Resolving a catalog homepage to a
+// remote avatar would disclose the plugins this computer has listed.
+const imageAssets = import.meta.glob('./assets/plugin-marks/*.{png,svg,ico,webp}', {
+  eager: true,
+  import: 'default',
+  query: '?url&no-inline',
+})
+const pluginImages = Object.fromEntries(Object.entries(imageAssets).map(([file, url]) => [
+  file.slice(file.lastIndexOf('/') + 1, file.lastIndexOf('.')), url,
+]))
+
+const PLUGIN_MARKS = {
+  ...PLUGIN_LOGO_PATHS,
+  ...pluginImages,
+  'agentforce-adlc': pluginImages.salesforce,
+  'setup-agent-analytics': pluginImages.pendo,
+  'setup-mcp-agent-analytics': pluginImages.pendo,
+  'amazon-location-service': AmazonLogo,
+  'amazon-selling-partner': AmazonLogo,
+  android: AndroidLogo,
+  aws: AmazonLogo,
+  'code-review': GitPullRequest,
+  'commit-commands': GitCommit,
+  'databases-on-aws': AmazonLogo,
+  'deploy-on-aws': AmazonLogo,
+  'desktop-commander': Terminal,
+  dictation: Microphone,
+  figma: FigmaLogo,
+  freebuff: ({ size }) => <HarnessMark harness="freebuff" size={size} />,
+  'frontend-design': Palette,
+  github: GithubLogo,
+  gitlab: GitlabLogo,
+  'migration-to-aws': AmazonLogo,
+  pdf: FilePdf,
+  'pr-review-toolkit': GitPullRequest,
+  slack: SlackLogo,
+  ssh: Terminal,
 }
 
 const CATEGORY_ICONS = {
-  development: Code,
-  dev: Code,
+  ai: Cpu,
+  automation: Lightning,
   coding: Code,
-  security: ShieldCheck,
-  productivity: Lightning,
-  design: Palette,
   data: Database,
   database: Database,
-  ai: Cpu,
+  deployment: CloudArrowUp,
+  design: Palette,
+  dev: Code,
+  development: Code,
+  harness: Terminal,
+  learning: BookOpen,
+  location: MapPin,
+  math: MathOperations,
+  migration: CloudArrowUp,
+  monitoring: ChartLine,
+  productivity: Lightning,
+  security: ShieldCheck,
+  testing: TestTube,
   tools: Wrench,
   utilities: Wrench,
 }
 
-export function PluginIcon({
-  name = '',
-  id = '',
-  category = '',
-  size = 36,
-  className = '',
-  style = {},
-}) {
-  const brand = resolvePluginBrand(id, name)
-  const iconSize = Math.max(14, Math.round(size * 0.52))
+export default function PluginIcon({ name, id, category, size = 36 }) {
+  const categoryKey = (category ?? '').trim().toLowerCase()
+  const categoryIcon = Object.hasOwn(CATEGORY_ICONS, categoryKey) ? CATEGORY_ICONS[categoryKey] : PuzzlePiece
+  const Mark = resolvePluginMark(PLUGIN_MARKS, id, name) ?? categoryIcon
+  const glyphSize = Math.max(14, Math.round(size * 0.58))
 
-  let content = null
-
-  if (brand && BRAND_ICONS[brand]) {
-    const BrandComponent = BRAND_ICONS[brand]
-    content = <BrandComponent size={iconSize} />
+  let graphic
+  if (typeof Mark === 'string') {
+    graphic = <img className="pg-icon-image" src={Mark} width={size} height={size} alt="" loading="lazy" />
+  } else if (Mark.path) {
+    graphic = (
+      <svg width={glyphSize} height={glyphSize} viewBox="0 0 24 24" fill="currentColor">
+        <path d={Mark.path} />
+      </svg>
+    )
   } else {
-    const initials = pluginInitials(name)
-    const catKey = (category ?? '').trim().toLowerCase()
-    const CategoryIcon = catKey ? CATEGORY_ICONS[catKey] : null
-
-    if (initials && initials !== 'PL') {
-      content = (
-        <span
-          className="pg-icon-monogram"
-          style={{ fontSize: `${Math.max(10, Math.round(size * 0.36))}px` }}
-        >
-          {initials}
-        </span>
-      )
-    } else if (CategoryIcon) {
-      content = <CategoryIcon size={iconSize} />
-    } else {
-      content = (
-        <span
-          className="pg-icon-monogram"
-          style={{ fontSize: `${Math.max(10, Math.round(size * 0.36))}px` }}
-        >
-          {initials || 'PL'}
-        </span>
-      )
-    }
+    graphic = <Mark size={glyphSize} />
   }
 
   return (
     <div
-      className={className ? `pg-icon-tile ${className}` : 'pg-icon-tile'}
-      style={{ width: size, height: size, minWidth: size, minHeight: size, ...style }}
+      className="pg-icon-tile"
+      style={{ width: size, height: size }}
       aria-hidden="true"
     >
-      {content}
+      {graphic}
     </div>
   )
 }
-
-export default PluginIcon

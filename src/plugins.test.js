@@ -14,8 +14,7 @@ import {
   installFailedNote,
   isStale,
   notSandboxed,
-  pluginInitials,
-  resolvePluginBrand,
+  resolvePluginMark,
   searchEntries,
   sourceLabel,
   sourceRequest,
@@ -108,16 +107,6 @@ test('an entry installs by its marketplace and name, a command only once approve
   assert.equal(entryState({ installable: true, installed: {}, update: true }), 'update')
 })
 
-test('pluginInitials derives 1-2 uppercase characters or PL fallback', () => {
-  assert.equal(pluginInitials('42crunch-api'), '42')
-  assert.equal(pluginInitials('agent-sdk'), 'AS')
-  assert.equal(pluginInitials('docker'), 'DO')
-  assert.equal(pluginInitials(''), 'PL')
-  assert.equal(pluginInitials('!!!'), 'PL')
-  assert.equal(pluginInitials('a'), 'A')
-  assert.equal(pluginInitials(null), 'PL')
-})
-
 test('groupEntriesByCategory clusters entries into title-cased categories and General fallback', () => {
   const entries = [
     { name: 'scanner', category: 'security' },
@@ -183,29 +172,16 @@ test('searchEntries filters by category and marketplace and sorts alphabetically
   assert.deepEqual(inCommunity.map((e) => e.name), ['beta'])
 })
 
-test('resolvePluginBrand identifies recognized brands from id and name or returns null', () => {
-  assert.equal(resolvePluginBrand('gh-cli', 'github-tool'), 'github')
-  assert.equal(resolvePluginBrand('org.gitlab.runner', 'GitLab CI'), 'gitlab')
-  assert.equal(resolvePluginBrand('docker-compose', 'Docker Compose'), 'docker')
-  assert.equal(resolvePluginBrand('android-tools', 'Android Studio Bridge'), 'android')
-  assert.equal(resolvePluginBrand('aws-lambda', 'AWS Cloud Tools'), 'aws')
-  assert.equal(resolvePluginBrand('slack-notifications', 'Slack Bot'), 'slack')
-  assert.equal(resolvePluginBrand('pdf-reader', 'PDF Export'), 'pdf')
-  assert.equal(resolvePluginBrand('jupyter-lab', 'Jupyter Notebooks'), 'jupyter')
-  assert.equal(resolvePluginBrand('python-runner', 'Python Linter'), 'python')
-  assert.equal(resolvePluginBrand('figma-sync', 'Figma Exporter'), 'figma')
-  assert.equal(resolvePluginBrand('freebuff', 'Freebuff'), 'freebuff')
-  assert.equal(resolvePluginBrand('morewebs/freebuff', 'freebuff-tool'), 'freebuff')
-
-  // Case insensitive and partial / token matching
-  assert.equal(resolvePluginBrand('GITHUB', 'tool'), 'github')
-  assert.equal(resolvePluginBrand(null, 'Slack'), 'slack')
-  assert.equal(resolvePluginBrand('docker', null), 'docker')
-
-  // Unrecognized tools return null
-  assert.equal(resolvePluginBrand('custom-plugin', 'My Custom Plugin'), null)
-  assert.equal(resolvePluginBrand('', ''), null)
-  assert.equal(resolvePluginBrand(null, null), null)
+test('plugin marks match the id or name without borrowing the marketplace brand', () => {
+  const marks = { docker: 'Docker', grafana: 'Grafana', github: 'GitHub', 'pr-review-toolkit': 'Pull request' }
+  assert.equal(resolvePluginMark(marks, 'docker@community', 'Containers'), 'Docker')
+  assert.equal(resolvePluginMark(marks, 'grafana-cloud-mcp@official', 'Dashboard'), 'Grafana')
+  assert.equal(resolvePluginMark(marks, 'gh-cli', 'GitHub CLI'), 'GitHub')
+  assert.equal(resolvePluginMark(marks, null, 'PR Review Toolkit'), 'Pull request')
+  assert.equal(resolvePluginMark(marks, 'custom-plugin@github', 'Custom Plugin'), null)
+  assert.equal(resolvePluginMark(marks, 'dockery', 'My Docker Plugin'), null)
+  assert.equal(resolvePluginMark(marks, 'constructor', ''), null)
+  assert.equal(resolvePluginMark(marks, null, null), null)
 })
 
 test('searchEntries and groupEntriesByCategory handle null entries, null filters, and malformed tags defensively', () => {
@@ -236,30 +212,6 @@ test('searchEntries and groupEntriesByCategory handle null entries, null filters
     const groups = groupEntriesByCategory(malformedEntries)
     assert.equal(groups.length, 2)
   })
-})
-
-test('pluginInitials handles edge cases including whitespace, symbols, numbers, and multi-segment names', () => {
-  // Empty string and whitespace
-  assert.equal(pluginInitials(''), 'PL')
-  assert.equal(pluginInitials('   '), 'PL')
-  assert.equal(pluginInitials('\t\n  '), 'PL')
-
-  // Symbols-only strings
-  assert.equal(pluginInitials('!@#$%'), 'PL')
-  assert.equal(pluginInitials('---_+++'), 'PL')
-  assert.equal(pluginInitials('   ***   '), 'PL')
-
-  // Numbers-only
-  assert.equal(pluginInitials('1234'), '12')
-  assert.equal(pluginInitials('7'), '7')
-
-  // Single-char
-  assert.equal(pluginInitials('x'), 'X')
-  assert.equal(pluginInitials('Z'), 'Z')
-
-  // Multi-segment
-  assert.equal(pluginInitials('alpha-beta-gamma'), 'AB')
-  assert.equal(pluginInitials('one_two_three_four'), 'OT')
 })
 
 test('searchEntries handles regex special characters safely in queries', () => {

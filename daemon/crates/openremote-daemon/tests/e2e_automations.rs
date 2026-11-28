@@ -163,6 +163,11 @@ async fn run_now_opens_the_chat_and_records_it() {
     let rules = call(&daemon, "GET", "/automations", None).await;
     let rule = &rules.body.as_array().expect("rules")[0];
     assert_eq!(rule["last_chat"].as_str(), Some(chat.as_str()));
+    assert_eq!(rule["runs"][0]["chat"].as_str(), Some(chat.as_str()));
+    assert_eq!(rule["runs"][0]["status"], "completed");
+    assert!(rule["runs"][0]["started_at"].is_number());
+    assert!(rule["runs"][0]["finished_at"].is_number());
+    assert!(rule["runs"][0]["cost_usd"].is_number());
 
     // A disabled rule never runs.
     let off = call(
@@ -193,6 +198,50 @@ async fn run_now_opens_the_chat_and_records_it() {
     assert_eq!(removed.status, 200, "raw: {}", removed.raw);
     let rules = call(&daemon, "GET", "/automations", None).await;
     assert_eq!(rules.body.as_array().map(Vec::len), Some(0));
+}
+
+#[tokio::test]
+async fn a_running_rule_rejects_an_overlapping_run() {
+    let daemon = start_daemon(&[]).await;
+    let machine = this_machine_id(&daemon).await;
+    let ws = workspace(Some("hold"));
+    let saved = call(
+        &daemon,
+        "POST",
+        "/automations",
+        Some(rule_body(
+            &machine,
+            &ws,
+            json!({"trigger": {"kind": "webhook"}}),
+        )),
+    )
+    .await;
+    assert_eq!(saved.status, 201, "{}", saved.raw);
+    let id = saved.body["id"].as_str().unwrap();
+    let key = saved.body["trigger"]["key"].as_str().unwrap();
+    let run = format!("/automations/{id}/run");
+    let first = call(
+        &daemon,
+        "POST",
+        &run,
+        Some(json!({"request_id": uuid::Uuid::new_v4().to_string()})),
+    )
+    .await;
+    assert_eq!(first.status, 200, "{}", first.raw);
+    let second = call(
+        &daemon,
+        "POST",
+        &run,
+        Some(json!({"request_id": uuid::Uuid::new_v4().to_string()})),
+    )
+    .await;
+    assert_eq!(second.status, 409, "{}", second.raw);
+    let hook = call(&daemon, "POST", &format!("/hooks/{id}?key={key}"), None).await;
+    assert_eq!(hook.status, 200, "{}", hook.raw);
+    assert_eq!(hook.body["fired"], false);
+    let listed = call(&daemon, "GET", "/automations", None).await;
+    assert_eq!(listed.body[0]["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(listed.body[0]["runs"][0]["status"], "running");
 }
 
 #[tokio::test]
@@ -718,8 +767,8 @@ async fn an_interval_schedule_saves_and_reads_back() {
         assert_eq!(refused.status, 409, "raw: {}", refused.raw);
     }
 
-    // The range is 5 to 1440 minutes.
-    for minutes in [0, 4, 1441] {
+    // The range is 1 to 1440 minutes.
+    for minutes in [0, 1441] {
         let refused = call(
             &daemon,
             "POST",
@@ -733,4 +782,101 @@ async fn an_interval_schedule_saves_and_reads_back() {
         .await;
         assert_eq!(refused.status, 409, "{minutes}: {}", refused.raw);
     }
+}
+
+#[tokio::test]
+async fn a_one_time_rule_is_consumed_by_run_now_and_keeps_its_history_on_edit() {
+    let daemon = start_daemon(&[]).await;
+    let machine = this_machine_id(&daemon).await;
+    let ws = workspace(Some("plain"));
+    let once_at = openremote_core::now_ms() + 3_600_000;
+    let trigger = json!({"kind": "schedule", "once_at": once_at});
+    let saved = call(
+        &daemon,
+        "POST",
+        "/automations",
+        Some(rule_body(&machine, &ws, json!({"trigger": trigger}))),
+    )
+    .await;
+    assert_eq!(saved.status, 201, "{}", saved.raw);
+    let id = saved.body["id"].as_str().unwrap();
+    let path = format!("/automations/{id}/run");
+    let run = call(
+        &daemon,
+        "POST",
+        &path,
+        Some(json!({"request_id": uuid::Uuid::new_v4().to_string()})),
+    )
+    .await;
+    assert_eq!(run.status, 200, "{}", run.raw);
+    let second = call(
+        &daemon,
+        "POST",
+        &path,
+        Some(json!({"request_id": uuid::Uuid::new_v4().to_string()})),
+    )
+    .await;
+    assert_eq!(second.status, 409, "{}", second.raw);
+
+    let edited = call(&daemon, "POST", "/automations", Some(rule_body(
+        &machine, &ws, json!({"id": id, "name": "Edited", "trigger": trigger, "enabled": false, "priority": "essential"}),
+    ))).await;
+    assert_eq!(edited.status, 201, "{}", edited.raw);
+    assert_eq!(edited.body["trigger"]["once_at"], once_at);
+    assert_eq!(edited.body["priority"], "essential");
+    assert_eq!(edited.body["created_at"], saved.body["created_at"]);
+    assert_eq!(edited.body["last_chat"], run.body["id"]);
+    assert_eq!(edited.body["runs"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_rule_can_pause_after_three_failed_turns() {
+    let daemon = start_daemon(&[]).await;
+    let machine = this_machine_id(&daemon).await;
+    let ws = workspace(Some("fail"));
+    let saved = call(
+        &daemon,
+        "POST",
+        "/automations",
+        Some(rule_body(
+            &machine,
+            &ws,
+            json!({"pause_on_failures": true, "trigger": {"kind": "schedule", "every_minutes": 1}}),
+        )),
+    )
+    .await;
+    assert_eq!(saved.status, 201, "{}", saved.raw);
+    let id = saved.body["id"].as_str().unwrap();
+    let path = format!("/automations/{id}/run");
+    for failed in 1..=3 {
+        let run = call(
+            &daemon,
+            "POST",
+            &path,
+            Some(json!({"request_id": uuid::Uuid::new_v4().to_string()})),
+        )
+        .await;
+        assert_eq!(run.status, 200, "{}", run.raw);
+        let chat = run.body["id"].as_str().unwrap();
+        until_kinds(
+            &daemon,
+            &format!("/sessions/{chat}/events"),
+            &["turn.completed"],
+        )
+        .await;
+        let listed = call(&daemon, "GET", "/automations", None).await;
+        assert_eq!(listed.body[0]["runs"][0]["status"], "failed");
+        assert_eq!(listed.body[0]["consecutive_failures"], failed);
+        assert_eq!(listed.body[0]["enabled"], failed < 3);
+    }
+    let enabled = call(
+        &daemon,
+        "POST",
+        &format!("/automations/{id}/enabled"),
+        Some(json!({"request_id": uuid::Uuid::new_v4().to_string(), "enabled": true})),
+    )
+    .await;
+    assert_eq!(enabled.status, 200, "{}", enabled.raw);
+    assert_eq!(enabled.body["enabled"], true);
+    assert_eq!(enabled.body["consecutive_failures"], 0);
 }

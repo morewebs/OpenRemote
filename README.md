@@ -60,11 +60,14 @@ Console (port 5175):
 npm install
 npm run dev            # browser only
 npm run dev:mock       # actual UI + hot reload + sample backend, port 5176
-npx tauri dev          # desktop shell (Windows tested)
+npm run tauri:dev      # build the daemon and open an isolated dev desktop window
 ```
 
-The desktop shell runs the daemon as a sidecar; stage its binary first
-(and after daemon changes):
+Restart `npm run tauri:dev` after daemon changes. Frontend edits hot reload;
+the Apps manager gets its capabilities from the daemon on the selected machine.
+The installed app is separate and is not updated by a dev build.
+
+To build and stage the daemon without opening the desktop:
 
 ```sh
 npm run daemon         # debug daemon; OR_RELEASE=1 for release

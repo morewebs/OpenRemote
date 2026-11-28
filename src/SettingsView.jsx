@@ -52,7 +52,7 @@ import { archivedSessions } from './archive.js'
 import { harnessName } from './harness-names.js'
 import { SIGNIN_HARNESSES, pickable } from './harness-manager.js'
 import { loadDefaults, saveDefaults } from './defaults.js'
-import { findModel, modelDisplayName, prettyModelName } from './model-display.js'
+import { modelDisplayName, prettyModelName } from './model-display.js'
 import { modelMaker } from './model-maker.js'
 import { ModelMark } from './model-marks.jsx'
 import {
@@ -151,8 +151,6 @@ export default function SettingsView({ onReplay, onOpenChat, onClose = null, onM
   const [defaults, setDefaults] = useState(() => loadDefaults())
   const [models, setModels] = useState([])
   const [picker, setPicker] = useState(null)
-  const [pickerLeaving, setPickerLeaving] = useState(false)
-  const pickerLeavingRef = useRef(false)
   const [managingEndpoints, setManagingEndpoints] = useState(false)
   const [about, setAbout] = useState(false)
   const [signInFor, setSignInFor] = useState(null)
@@ -262,6 +260,10 @@ export default function SettingsView({ onReplay, onOpenChat, onClose = null, onM
     models.find((m) => m.model === defaults.model) ??
     models.find((m) => m.is_default) ??
     null
+  const resolvedModelName = defaultModel?.resolved_model && defaultModel.resolved_model !== defaultModel.model
+    ? modelDisplayName(models, defaultModel.resolved_model)
+    : null
+  const defaultModelMaker = modelMaker(defaultHarness?.id, defaultModel?.model, defaultModel?.resolved_model)
   const effortTiers = defaultModel?.reasoning_efforts ?? []
   const savedEffort = defaults.efforts?.[defaultHarness?.id] ?? null
   const chosenEffort = effortTiers.includes(savedEffort) ? savedEffort : null
@@ -271,7 +273,8 @@ export default function SettingsView({ onReplay, onOpenChat, onClose = null, onM
   // harness reads as unset rather than as a choice that would not apply.
   const permissionWords = defaultHarness?.permission_modes ?? []
   const savedPermission = defaults.permissions?.[defaultHarness?.id] ?? null
-  const chosenPermission = permissionWords.some((w) => w.w === savedPermission) ? savedPermission : null
+  const chosenPermissionOption = permissionWords.find((w) => w.w === savedPermission)
+  const chosenPermission = chosenPermissionOption?.w ?? null
 
   // The one line for a setting whose write did not land: a startup row the
   // shell refused, or a preference the storage refused. Both used to fail
@@ -292,23 +295,14 @@ export default function SettingsView({ onReplay, onOpenChat, onClose = null, onM
     return landed
   }
 
-  const hidePicker = () => {
-    if (!picker || pickerLeavingRef.current) return
-    pickerLeavingRef.current = true
-    setPickerLeaving(true)
-    setTimeout(() => {
-      pickerLeavingRef.current = false
-      setPickerLeaving(false)
-      setPicker(null)
-    }, 160)
-  }
+  // Closing never holds a lock on the next picker.
+  const hidePicker = useCallback(() => setPicker(null), [])
 
   const openPicker = (kind) => (e) => {
     if (picker?.kind === kind) {
       hidePicker()
       return
     }
-    if (pickerLeavingRef.current) return
     const btn = e.currentTarget.getBoundingClientRect()
     if (btn.width > 0) {
       setPicker({
@@ -1109,14 +1103,14 @@ export default function SettingsView({ onReplay, onOpenChat, onClose = null, onM
             hidden={!!query || active !== 'new-tasks'}
           >
             <header className="stg-head">
-              <h2 className="stg-title">New tasks</h2>
-              <p className="stg-lead">What a new chat starts with. Each new chat can still change these.</p>
+              <h2 className="stg-title">Defaults</h2>
+              <p className="stg-lead">These settings apply when you start a new chat. You can change them before sending your first message. Existing chats are unchanged.</p>
             </header>
             <div className="pn-list pn-list--tight">
               <div className="pn-row" data-stg="new-tasks-harness">
                 <div>
                   <div className="pn-name">App</div>
-                  <div className="pn-detail">What a new chat starts on.</div>
+                  <div className="pn-detail">Which coding app runs the chat.</div>
                 </div>
                 <button
                   type="button"
@@ -1136,8 +1130,7 @@ export default function SettingsView({ onReplay, onOpenChat, onClose = null, onM
                     groups={null}
                     selectedId={defaultHarness?.id ?? ''}
                     onChoose={(id) => set({ harness: id, model: null })}
-                    leaving={pickerLeaving}
-                      onClose={hidePicker}
+                    onClose={hidePicker}
                     anchor={{ left: picker.x, top: picker.y }}
                   />
                 )}
@@ -1146,29 +1139,21 @@ export default function SettingsView({ onReplay, onOpenChat, onClose = null, onM
                 <div className="pn-row" data-stg="new-tasks-model">
                   <div>
                     <div className="pn-name">Model</div>
-                    <div className="pn-detail">{defaultHarness?.name}'s own catalog.</div>
+                    <div className="pn-detail">
+                      {resolvedModelName ? `Currently uses ${resolvedModelName}.` : 'Which model answers in the chat.'}
+                    </div>
                   </div>
                   <button
                     type="button"
-                    className="pn-btn"
+                    className="pn-btn stg-model-choice"
                     data-picker="settings" onClick={openPicker('model')}
                     aria-haspopup="listbox"
                     aria-expanded={picker?.kind === 'model'}
                   >
-                    {(() => {
-                      // The chosen model's own maker mark, where the catalog
-                      // names one; the harness default row carries the
-                      // default model's, not none.
-                      const shownModel = defaults.model && models.some((m) => m.model === defaults.model)
-                        ? findModel(models, defaults.model)
-                        : null
-                      const row = shownModel ?? models.find((m) => m.is_default) ?? null
-                      const maker = modelMaker(defaultHarness?.id, row?.model, row?.resolved_model)
-                      return maker ? <ModelMark maker={maker} size={14} /> : null
-                    })()}
+                    {defaultModelMaker && <ModelMark maker={defaultModelMaker} size={14} />}
                     {defaults.model && models.some((m) => m.model === defaults.model)
                       ? modelDisplayName(models, defaults.model)
-                      : `${defaultHarness?.name} default`}
+                      : 'App default'}
                   </button>
                   {picker?.kind === 'model' && (
                     <PickerMenu
@@ -1183,7 +1168,6 @@ export default function SettingsView({ onReplay, onOpenChat, onClose = null, onM
                       groups={null}
                       selectedId={defaults.model ?? ''}
                       onChoose={(id) => set({ model: id })}
-                      leaving={pickerLeaving}
                       onClose={hidePicker}
                       anchor={{ left: picker.x, top: picker.y }}
                       renderIcon={(m) => (
@@ -1210,7 +1194,7 @@ export default function SettingsView({ onReplay, onOpenChat, onClose = null, onM
                 <div className="pn-row" data-stg="new-tasks-effort">
                   <div>
                     <div className="pn-name">Effort</div>
-                    <div className="pn-detail">{defaultHarness?.name}'s own tier words for {prettyModelName(defaultModel?.display_name ?? defaultModel?.model)}.</div>
+                    <div className="pn-detail">How much reasoning the model does before answering.</div>
                   </div>
                   <button
                     type="button"
@@ -1219,7 +1203,7 @@ export default function SettingsView({ onReplay, onOpenChat, onClose = null, onM
                     aria-haspopup="listbox"
                     aria-expanded={picker?.kind === 'effort'}
                   >
-                    {chosenEffort ?? `${defaultHarness?.name} default`}
+                    {chosenEffort ?? 'App default'}
                   </button>
                   {picker?.kind === 'effort' && (
                     <PickerMenu
@@ -1231,7 +1215,6 @@ export default function SettingsView({ onReplay, onOpenChat, onClose = null, onM
                       onChoose={(id) =>
                         set({ efforts: { ...defaults.efforts, [defaultHarness.id]: id } })
                       }
-                      leaving={pickerLeaving}
                       onClose={hidePicker}
                       anchor={{ left: picker.x, top: picker.y }}
                     />
@@ -1243,7 +1226,7 @@ export default function SettingsView({ onReplay, onOpenChat, onClose = null, onM
                   <div>
                     <div className="pn-name">Permission</div>
                     <div className="pn-detail">
-                      What {defaultHarness?.name} may do without asking, in its own words.
+                      When the app must ask before taking an action.
                     </div>
                   </div>
                   <button
@@ -1253,19 +1236,18 @@ export default function SettingsView({ onReplay, onOpenChat, onClose = null, onM
                     aria-haspopup="listbox"
                     aria-expanded={picker?.kind === 'permission'}
                   >
-                    {chosenPermission ?? `${defaultHarness?.name} default`}
+                    {chosenPermissionOption?.l ?? 'App default'}
                   </button>
                   {picker?.kind === 'permission' && (
                     <PickerMenu
                       label="Permission"
-                      searchPlaceholder="Search permission words"
+                    searchPlaceholder="Search permission modes"
                       items={permissionWords.map((word) => ({ id: word.w, name: word.l }))}
                       groups={null}
                       selectedId={chosenPermission ?? ''}
                       onChoose={(id) =>
                         set({ permissions: { ...defaults.permissions, [defaultHarness.id]: id } })
                       }
-                      leaving={pickerLeaving}
                       onClose={hidePicker}
                       anchor={{ left: picker.x, top: picker.y }}
                       renderSubline={(item) =>
@@ -1279,6 +1261,8 @@ export default function SettingsView({ onReplay, onOpenChat, onClose = null, onM
                   )}
                 </div>
               )}
+            </div>
+            <div className="pn-list pn-list--tight stg-project-list">
               <div
                 className="pn-row"
                 data-stg="new-tasks-projects"
@@ -1457,7 +1441,6 @@ export default function SettingsView({ onReplay, onOpenChat, onClose = null, onM
                     groups={null}
                     selectedId={prefs.startup_view}
                     onChoose={(id) => setPref({ startup_view: id })}
-                    leaving={pickerLeaving}
                       onClose={hidePicker}
                     anchor={{ left: picker.x, top: picker.y }}
                   />
@@ -1909,7 +1892,6 @@ export default function SettingsView({ onReplay, onOpenChat, onClose = null, onM
                         changeBrowserSetting('search', id)
                         setPicker(null)
                       }}
-                      leaving={pickerLeaving}
                       onClose={hidePicker}
                       anchor={{ left: picker.x, top: picker.y }}
                     />
@@ -1943,7 +1925,6 @@ export default function SettingsView({ onReplay, onOpenChat, onClose = null, onM
                         changeBrowserSetting('startup', id)
                         setPicker(null)
                       }}
-                      leaving={pickerLeaving}
                       onClose={hidePicker}
                       anchor={{ left: picker.x, top: picker.y }}
                     />

@@ -37,8 +37,8 @@ test('every move asks first unless this device said not to', () => {
 test('the sidebar picker and a drop on a project both go through the confirm', () => {
   assert.match(sidebar, /const move = useMoveChat\(\{ onNote: setCopyNote \}\)/)
   assert.match(sidebar, /move\.moveTo\(row, project, place\)/, 'the picker')
-  assert.match(sidebar, /if \(!dropMoves\(projects, row, project, row && move\.accessOf\(row\)\)\) return/, 'the drop')
-  assert.match(sidebar, /\{\.\.\.dropTarget\(project, project\.id\)\}/, 'a project head takes a drop')
+  assert.match(sidebar, /if \(!canDropIntoProject\(e, project\)\) return[\s\S]{0,100}move\.moveTo\(draggedRow, project\)/, 'the drop')
+  assert.match(sidebar, /className="project-head"\s*\{\.\.\.dropTarget\(project, project\.id\)\}/, 'the head, not the whole project list, takes a project drop')
   assert.match(sidebar, /\{\.\.\.dropTarget\(null, 'flat'\)\}/, 'the Chats title is No project')
   assert.match(sidebar, /acceptsChatDrop\(e\.dataTransfer\?\.types\)/, 'only a dragged chat, never a text selection')
   assert.match(sidebar, /\{move\.modal\}/)

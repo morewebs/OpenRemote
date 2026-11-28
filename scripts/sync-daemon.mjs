@@ -7,12 +7,14 @@
 // already there - `cargo tauri dev` only re-copies the sidecar when the
 // app itself rebuilds, so a daemon-only change would otherwise leave the
 // running dev app on the old binary until that happens.
-import { execSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const daemon = path.join(root, 'daemon')
+const tauri = path.join(root, 'src-tauri')
 const release = !!process.env.OR_RELEASE
 const profile = release ? 'release' : 'debug'
 
@@ -30,8 +32,18 @@ const triple =
         : 'x86_64-unknown-linux-gnu'
 
 const ext = process.platform === 'win32' ? '.exe' : ''
-const src = path.join(root, 'daemon', 'target', profile, `openremote-daemon${ext}`)
-const dest = path.join(root, 'src-tauri', 'binaries', `openremote-daemon-${triple}${ext}`)
+const binary = `openremote-daemon${ext}`
+const dest = path.join(tauri, 'binaries', `openremote-daemon-${triple}${ext}`)
+
+// Cargo can redirect the target directory, for example to another drive.
+// Use the same directory Cargo and Tauri use rather than copying an old
+// executable from the checkout's default target folder.
+function targetDir(cwd) {
+  return JSON.parse(execFileSync('cargo', ['metadata', '--locked', '--no-deps', '--format-version=1'], {
+    cwd,
+    encoding: 'utf8',
+  })).target_directory
+}
 
 // Replace `to` with `from` without ever leaving a truncated file behind at
 // `to`: copy to a temp name in the same directory (same filesystem, so the
@@ -69,17 +81,18 @@ function replaceSync(from, to) {
 }
 
 console.log(`building daemon (${profile})…`)
-execSync(`cargo build -p openremote-daemon --locked${release ? ' --release' : ''}`, {
-  cwd: path.join(root, 'daemon'),
+execFileSync('cargo', ['build', '-p', 'openremote-daemon', '--locked', ...(release ? ['--release'] : [])], {
+  cwd: daemon,
   stdio: 'inherit',
 })
+const src = path.join(targetDir(daemon), profile, binary)
 mkdirSync(path.dirname(dest), { recursive: true })
 replaceSync(src, dest)
 console.log(`staged ${dest}`)
 
 // The dev build's own sidecar copy, if a dev build has been run before.
-const devCopy = path.join(root, 'src-tauri', 'target', 'debug', `openremote-daemon${ext}`)
-if (!release && existsSync(devCopy)) {
+const devCopy = release ? null : path.join(targetDir(tauri), 'debug', binary)
+if (devCopy && devCopy !== src && existsSync(devCopy)) {
   try {
     replaceSync(src, devCopy)
     console.log(`refreshed ${devCopy} (dev sidecar)`)

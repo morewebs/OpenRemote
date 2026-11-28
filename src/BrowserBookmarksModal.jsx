@@ -248,8 +248,7 @@ export default function BrowserBookmarksModal({ marks, onOpen, onUpdate, onRemov
                     onRename={rename}
                     onKey={onKey}
                     onMenu={(e, mark) => {
-                      const r = e.currentTarget.getBoundingClientRect()
-                      setMenu({ mark, x: r.left, y: r.bottom + 4 })
+                      setMenu({ mark, anchor: e.currentTarget })
                     }}
                   />
                 ))}
@@ -268,7 +267,7 @@ export default function BrowserBookmarksModal({ marks, onOpen, onUpdate, onRemov
           </button>
         </div>
       </div>
-      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.mark)} onClose={() => setMenu(null)} />}
+      {menu && <ContextMenu anchor={menu.anchor} anchorAlign="left" items={menuItems(menu.mark)} onClose={() => setMenu(null)} />}
     </div>
   )
 }

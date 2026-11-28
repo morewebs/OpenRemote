@@ -38,7 +38,7 @@ import { projectName } from './projects.js'
 import { carrySetup, restoreFromCatalog } from './harness-carry.js'
 import { keepLine, keepSelection } from './composer-selection.js'
 import { clashes } from './plugins.js'
-import { spotAtBox } from './picker-anchor.js'
+import { composerPickerTrigger, fitTriggerPicker } from './picker-anchor.js'
 import { greetingAt, greetingForNewChat, nextGreetingIndex } from './greetings.js'
 import { useComposerMenus } from './useComposerMenus.jsx'
 import { mentionedChats, ownCommands, takeCommands } from './composer-menus.js'
@@ -87,40 +87,65 @@ export function EffortLabel({ text, className }) {
 export function EffortSlider({
   tiers,
   value,
-  spot,
+  opener,
   fast,
   fastSupported,
   leaving,
   onEffort,
   onFast,
   onClose = null,
-  place = 'below',
 }) {
   const index = Math.max(0, tiers.indexOf(value ?? tiers[0]))
   const last = Math.max(1, tiers.length - 1)
   const snapped = tiers.length < 2 ? 0 : (index / last) * 100
   const trackRef = useRef(null)
   const panelRef = useRef(null)
+  const openerRef = useRef(opener)
   const draggingRef = useRef(false)
   const [dragging, setDragging] = useState(false)
   const [live, setLive] = useState(snapped)
   const [specks, setSpecks] = useState([])
+  const [place, setPlace] = useState('above')
   useLayoutEffect(() => {
-    if (!panelRef.current) return
     const panel = panelRef.current
+    const trigger = openerRef.current
+    if (!panel || !trigger) return
+    const visualViewport = window.visualViewport
     const fit = () => {
-      panel.style.maxHeight = `${Math.max(0, window.innerHeight - 16)}px`
-      const { width, height } = panel.getBoundingClientRect()
-      const left = Math.max(8, Math.min(spot?.left ?? 8, window.innerWidth - width - 8))
-      const intended = (spot?.top ?? 8) - (place === 'above' ? height + 8 : 0)
-      const top = Math.max(8, Math.min(intended, window.innerHeight - height - 8))
-      panel.style.left = `${left}px`
-      panel.style.top = `${top + (place === 'above' ? height + 8 : 0)}px`
+      const viewport = {
+        width: visualViewport?.width ?? window.innerWidth,
+        height: visualViewport?.height ?? window.innerHeight,
+        offsetTop: visualViewport?.offsetTop ?? 0,
+        offsetLeft: visualViewport?.offsetLeft ?? 0,
+      }
+      panel.style.maxWidth = `${Math.max(0, viewport.width - 16)}px`
+      panel.style.maxHeight = `${Math.max(0, viewport.height - 16)}px`
+      const at = fitTriggerPicker(trigger.getBoundingClientRect(), panel.getBoundingClientRect(), viewport, { prefer: 'above', align: 'center' })
+      if (!at) return
+      panel.style.maxHeight = `${at.maxHeight}px`
+      panel.style.left = `${at.left}px`
+      panel.style.top = `${at.top}px`
+      setPlace(at.place)
     }
     fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(panel)
+    observer.observe(trigger)
+    const onScroll = (event) => {
+      if (!panel.contains(event.target)) fit()
+    }
+    document.addEventListener('scroll', onScroll, true)
     window.addEventListener('resize', fit)
-    return () => window.removeEventListener('resize', fit)
-  }, [spot?.left, spot?.top, place])
+    visualViewport?.addEventListener('resize', fit)
+    visualViewport?.addEventListener('scroll', fit)
+    return () => {
+      observer.disconnect()
+      document.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', fit)
+      visualViewport?.removeEventListener('resize', fit)
+      visualViewport?.removeEventListener('scroll', fit)
+    }
+  }, [])
   useEffect(() => {
     if (!draggingRef.current) setLive(snapped)
   }, [snapped])
@@ -175,7 +200,6 @@ export function EffortSlider({
       // window inert behind a popover.
       role="group"
       aria-label="Effort"
-      style={spot ? { left: spot.left, top: spot.top } : undefined}
     >
       <div className="nc-effort-head">
         {fastSupported ? (
@@ -1040,11 +1064,11 @@ export default function NewChat({
   }
 
   const openPicker = (kind) => (e) => {
-    const rect = e.currentTarget.getBoundingClientRect()
-    setPicker({ kind, x: isMobile ? rect.left : e.clientX, y: isMobile ? rect.top : e.clientY })
+    const opener = e?.currentTarget ?? composerPickerTrigger(boxRef.current, kind)
+    if (!opener) return false
+    setPicker({ kind, opener })
+    return true
   }
-  // Permission hangs off the composer's right edge, the mirror of the model
-  // list on the left, and never off the pointer.
   const leavePermission = () => {
     if (permissionLeavingRef.current) return
     permissionLeavingRef.current = true
@@ -1055,41 +1079,19 @@ export default function NewChat({
       setPicker((current) => (current?.kind === 'permission' ? null : current))
     }, 160)
   }
-  const openPermissionPicker = () => {
+  const openPermissionPicker = (e) => {
     if (picker?.kind === 'permission') {
       leavePermission()
       return
     }
-    const rect = boxRef.current?.getBoundingClientRect()
-    if (!rect) {
-      setPicker({ kind: 'permission', x: 16, y: 16 })
-      return
-    }
-    const spot = spotAtBox(rect)
-    setPicker({
-      kind: 'permission',
-      x: Math.round(rect.right - 264),
-      y: isMobile ? Math.round(rect.top) : spot?.top ?? Math.round(rect.bottom),
-    })
+    return openPicker('permission')(e)
   }
-  // The project list shares the composer box's left edge and always opens in
-  // that spot. A second press on the same control closes it.
-  const openProjectPicker = () => {
+  const openProjectPicker = (e) => {
     if (picker?.kind === 'project') {
       setPicker(null)
       return
     }
-    const box = boxRef.current?.getBoundingClientRect()
-    const row = boxRef.current?.parentElement?.querySelector('.nc-below')?.getBoundingClientRect()
-    if (!box) {
-      setPicker({ kind: 'project', x: 16, y: 16 })
-      return
-    }
-    setPicker({
-      kind: 'project',
-      x: Math.round(box.left),
-      y: Math.round(isMobile ? (row?.top ?? box.top) : (row?.bottom ?? box.bottom) + 8),
-    })
+    return openPicker('project')(e)
   }
   const leaveEffort = () => {
     if (effortLeavingRef.current) return
@@ -1101,9 +1103,9 @@ export default function NewChat({
       setPicker((current) => (current?.kind === 'effort' ? null : current))
     }, 160)
   }
-  const toggleEffort = () => {
+  const toggleEffort = (e) => {
     if (picker?.kind === 'effort') leaveEffort()
-    else if (!effortLeaving) setPicker({ kind: 'effort', x: 1, y: 1 })
+    else if (!effortLeaving) return openPicker('effort')(e)
   }
   const leaveModel = () => {
     if (modelLeaving) return
@@ -1131,34 +1133,21 @@ export default function NewChat({
     window.addEventListener('mousedown', close)
     return () => window.removeEventListener('mousedown', close)
   }, [picker?.kind])
-  // The model list is the composer's, so it shares the box's left padding and
-  // opens under the box rather than wherever the pointer happened to be.
-  const openBoxPicker = (kind) => {
+  const togglePicker = (kind) => (e) => {
     if (picker?.kind === kind) {
       if (kind === 'harness') leaveHarness('close')
       else if (kind === 'model') leaveModel()
       else setPicker(null)
       return
     }
-    const spot = spotAtBox(boxRef.current?.getBoundingClientRect())
-    if (spot) setPicker({ kind, x: spot.left, y: isMobile ? boxRef.current.getBoundingClientRect().top : spot.top })
-    else setPicker({ kind, x: 16, y: 16 })
+    return openPicker(kind)(e)
   }
-  const openModelPicker = () => openBoxPicker('model')
+  const openModelPicker = togglePicker('model')
 
   // The keyboard acts on the focused pane's composer (keyboard.jsx); a
   // picker that isn't on screen (no catalog, no permission words) lets
   // its key fall through.
   const boxRef = useRef(null)
-  const mobilePickerSpot = (kind) => {
-    const box = boxRef.current?.getBoundingClientRect()
-    if (!box) return null
-    const row = boxRef.current.parentElement?.querySelector('.nc-below')?.getBoundingClientRect()
-    return {
-      left: kind === 'permission' ? box.right - 264 : box.left,
-      top: kind === 'project' || kind === 'machine' ? row?.top ?? box.top : box.top,
-    }
-  }
   const inputRef = useRef(null)
   useEffect(() => {
     if (!isMobile || !inputRef.current) return
@@ -1235,18 +1224,6 @@ export default function NewChat({
       releasePictures.current = null
     }
   }, [focused, composerKey])
-  const openPickerAt = (kind) => {
-    if (kind === 'model' || kind === 'harness') {
-      const spot = spotAtBox(boxRef.current?.getBoundingClientRect())
-      if (!spot) return false
-      setPicker({ kind, x: spot.left, y: spot.top })
-      return true
-    }
-    const el = boxRef.current?.querySelector(`[data-picker="${kind}"]`)
-    if (!el) return false
-    const r = el.getBoundingClientRect()
-    setPicker({ kind, x: r.left + r.width / 2, y: r.top + r.height / 2 })
-  }
   const chooseModel = (id) => {
     setModel(id)
     setEffort(null)
@@ -1268,10 +1245,10 @@ export default function NewChat({
     },
     focused,
   )
-  useShortcut('pick-model', () => openPickerAt('model'), focused)
-  useShortcut('pick-effort', () => openPickerAt('effort'), focused)
-  useShortcut('pick-permission', () => openPickerAt('permission'), focused)
-  useShortcut('pick-harness', () => openPickerAt('harness'), focused)
+  useShortcut('pick-model', () => modelItems.length ? openModelPicker() : false, focused)
+  useShortcut('pick-effort', () => model && effortTiers.length ? toggleEffort() : false, focused)
+  useShortcut('pick-permission', () => permissionWords.length ? openPermissionPicker() : false, focused)
+  useShortcut('pick-harness', () => togglePicker('harness')(), focused)
   useShortcut(
     'toggle-fast',
     () => {
@@ -1549,8 +1526,8 @@ export default function NewChat({
         <PickerMenu
           label="Permission"
           portal
+          align="right"
           place={isMobile ? 'above' : 'below'}
-          getAnchor={isMobile ? () => mobilePickerSpot('permission') : undefined}
           hideSearch
           leaving={permissionLeaving}
           items={permissionWords.map((word) => ({ id: word.w ?? word, name: word.l ?? word.w ?? word }))}
@@ -1561,7 +1538,7 @@ export default function NewChat({
             leavePermission()
           }}
           onClose={leavePermission}
-          anchor={{ left: picker.x, top: picker.y }}
+          opener={picker?.opener}
           renderSubline={(item) =>
             item.id === currentHarness?.default_permission ? (
               <span className="nc-item-sub">
@@ -1579,7 +1556,7 @@ export default function NewChat({
       <button
         className="nc-meta"
         data-unset={!currentHarness || undefined}
-        onClick={() => openBoxPicker('harness')}
+        onClick={togglePicker('harness')}
         aria-haspopup="listbox"
         aria-expanded={picker?.kind === 'harness'}
         data-picker="harness"
@@ -1599,7 +1576,6 @@ export default function NewChat({
           label="App"
           portal
           place={isMobile ? 'above' : 'below'}
-          getAnchor={isMobile ? () => mobilePickerSpot('harness') : undefined}
           searchPlaceholder="Search apps"
           leaving={harnessLeaving}
           items={available.map((h) => ({ id: h.id, name: h.name }))}
@@ -1615,7 +1591,7 @@ export default function NewChat({
             leaveHarness('close')
           }}
           onClose={() => leaveHarness('close')}
-          anchor={{ left: picker.x, top: picker.y }}
+          opener={picker?.opener}
           footer={
             web || isMobile ? null : <button
               type="button"
@@ -1772,7 +1748,6 @@ export default function NewChat({
                     label="Model"
                     portal
                     place={isMobile || compact ? 'above' : 'below'}
-                    getAnchor={isMobile ? () => mobilePickerSpot('model') : undefined}
                     searchPlaceholder="Search models"
                     wide
                     leaving={modelLeaving}
@@ -1781,7 +1756,7 @@ export default function NewChat({
                     selectedId={model ?? ''}
                     onChoose={chooseModelId}
                     onClose={leaveModel}
-                    anchor={{ left: picker.x, top: picker.y }}
+                    opener={picker?.opener}
                     renderSubline={(m) =>
                       m.group ? <span className="nc-item-sub">via {m.group}</span> : null
                     }
@@ -1834,13 +1809,7 @@ export default function NewChat({
                     tiers={effortTiers}
                     value={chosenEffort}
                     leaving={effortLeaving}
-                    place={isMobile || compact ? 'above' : 'below'}
-                    spot={(() => {
-                      const box = boxRef.current?.getBoundingClientRect()
-                      return (isMobile || compact) && box
-                        ? { left: box.left, top: box.top }
-                        : spotAtBox(box, { gap: 8 })
-                    })()}
+                    opener={picker?.opener}
                     fast={fast}
                     fastSupported={currentHarness?.fast_supported === true}
                     onEffort={setEffort}
@@ -1871,7 +1840,6 @@ export default function NewChat({
                     label="Endpoint"
                     portal
                     place={isMobile ? 'above' : 'below'}
-                    getAnchor={isMobile ? () => mobilePickerSpot('endpoint') : undefined}
                     searchPlaceholder="Search endpoints"
                     items={[
                       {
@@ -1887,7 +1855,7 @@ export default function NewChat({
                       setPicker(null)
                     }}
                     onClose={() => setPicker(null)}
-                    anchor={{ left: picker.x, top: picker.y }}
+                    opener={picker?.opener}
                     renderSubline={(item) =>
                       item.id === '' ? (
                         <span className="nc-item-sub">
@@ -1936,10 +1904,10 @@ export default function NewChat({
           )}
           {isMobile && optionsOpen && <div className="nc-mobile-presets">{presetsRow}</div>}
           {compact && <ComposerOptions items={[
-            { label: `App: ${currentHarness?.name ?? 'Choose App'}`, onSelect: () => openBoxPicker('harness') },
+            { label: `App: ${currentHarness?.name ?? 'Choose App'}`, onSelect: togglePicker('harness') },
             ...(effortTiers.length ? [{ label: `Effort: ${chosenEffort ? effortLabel(chosenEffort) : 'App default'}`, onSelect: toggleEffort }] : []),
             ...(permissionWords.length ? [{ label: `Permission: ${chosenPermission ?? 'App default'}`, onSelect: openPermissionPicker }] : []),
-            ...(currentHarness?.custom_endpoint_supported && endpoints.length ? [{ label: 'Model provider', onSelect: () => openBoxPicker('endpoint') }] : []),
+            ...(currentHarness?.custom_endpoint_supported && endpoints.length ? [{ label: 'Model provider', onSelect: openPicker('endpoint') }] : []),
           ]} />}
           <div className="nc-send-group">
             {/* The buttons plugins add to the composer (dictation's
@@ -2022,8 +1990,8 @@ export default function NewChat({
                     data-picker="account"
                     title="Which App account runs this chat"
                     onClick={(event) => {
-                      const anchor = event.currentTarget.getBoundingClientRect()
-                      setPicker(picker?.kind === 'account' ? null : { kind: 'account', x: anchor.left, y: anchor.bottom + 8 })
+                      if (picker?.kind === 'account') setPicker(null)
+                      else openPicker('account')(event)
                     }}
                   >
                     <UserCircle size={15} />
@@ -2036,7 +2004,7 @@ export default function NewChat({
                       hideSearch={chosenAccount.choices.length < 6}
                       items={chosenAccount.choices.map(({ id, label }) => ({ id, name: label, veiled: true }))}
                       selectedId={chosenAccount.selected?.id ?? ''}
-                      anchor={{ left: picker.x, top: picker.y }}
+                      opener={picker?.opener}
                       onChoose={(id) => {
                         setAccountSelection({ key: accountKey, id })
                         rememberAppAccount(accountKey, id)
@@ -2075,7 +2043,6 @@ export default function NewChat({
                 label="Project"
                 portal
                 place={isMobile ? 'above' : 'below'}
-                getAnchor={isMobile ? () => mobilePickerSpot('project') : undefined}
                 searchPlaceholder="Search projects"
                 wide
                 items={[
@@ -2098,7 +2065,7 @@ export default function NewChat({
                   setPicker(null)
                 }}
                 onClose={() => setPicker(null)}
-                anchor={{ left: picker.x, top: picker.y }}
+                opener={picker?.opener}
                 renderSubline={(item) =>
                   item.id === '__none__' ? null : (
                     <span className="nc-item-sub pv">
@@ -2138,14 +2105,13 @@ export default function NewChat({
                   label="Run on"
                   portal
                   place={isMobile ? 'above' : 'below'}
-                  getAnchor={isMobile ? () => mobilePickerSpot('machine') : undefined}
                   searchPlaceholder="Search machines"
                   items={machineOptions.map((m) => ({ ...m, id: m.id ?? 'here', veiled: !m.here }))}
                   groups={null}
                   selectedId={target ?? 'here'}
                   onChoose={(id) => chooseTarget(id === 'here' ? null : id)}
                   onClose={() => setPicker(null)}
-                  anchor={{ left: picker.x, top: picker.y }}
+                  opener={picker?.opener}
                   renderIcon={(m) =>
                     m.here ? (
                       <House size={14} weight="duotone" />

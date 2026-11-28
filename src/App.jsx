@@ -218,9 +218,8 @@ function Shell() {
   const openWorkspaceLayout = useCallback(e => {
     const footerButton = document.querySelector('.sb-foot [data-picker="workspace-layout"]')
     const button = e?.currentTarget ?? (footerButton?.getClientRects().length ? footerButton : document.querySelector('.titlebar [data-picker="workspace-layout"]'))
-    const rect = button?.getBoundingClientRect()
     const above = Boolean(button?.closest('.sb-foot'))
-    setLayoutControl(current => current ? null : { x: rect?.left ?? 280, y: above ? rect.top - 8 : (rect?.bottom ?? 36) + 8, above })
+    setLayoutControl(current => current ? null : { button, above })
   }, [])
   const canRestoreWorkspace = useCallback(plan => layoutFits(plan.layout, workspaceRoom.width, workspaceRoom.height), [workspaceRoom])
   useEffect(() => {

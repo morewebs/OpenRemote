@@ -1,4 +1,4 @@
-// `tauri dev` with the dev build's own identity.
+// Stage the current daemon, then run `tauri dev` with the dev build's own identity.
 //
 // The desktop shell names its single-instance mutex after the bundle
 // identifier (tauri-plugin-single-instance). A dev build that carries the
@@ -16,7 +16,7 @@
 // Usage: node scripts/dev-app.mjs [tauri dev arguments...]
 // The npm script that should call this is `"tauri:dev": "node
 // scripts/dev-app.mjs"`; `npx tauri dev` on its own bypasses the override.
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const cli = path.join(root, 'node_modules', '@tauri-apps', 'cli', 'tauri.js')
 const override = path.join(root, 'src-tauri', 'tauri.dev.conf.json')
+const args = process.argv.slice(2)
 
 if (!existsSync(cli)) {
   console.error(`tauri dev: the CLI is not installed (${cli}) - run npm install first`)
@@ -36,9 +37,26 @@ if (!existsSync(override)) {
   process.exit(1)
 }
 
+const cargoArgsStart = args.indexOf('--')
+const cliArgs = cargoArgsStart === -1 ? args : args.slice(0, cargoArgsStart)
+if (!cliArgs.some((arg) => ['--help', '-h', '--version', '-V'].includes(arg))) {
+  // Tauri builds the shell, not the daemon workspace. Never open the
+  // current UI against a stale sidecar if a rebuild or staging fails.
+  const staged = spawnSync(process.execPath, [path.join(root, 'scripts', 'sync-daemon.mjs')], {
+    cwd: root,
+    stdio: 'inherit',
+    env: { ...process.env, OR_RELEASE: '' },
+  })
+  if (staged.status !== 0) {
+    if (staged.error) console.error(staged.error.message)
+    console.error('tauri dev: could not stage the daemon; the dev window was not started.')
+    process.exit(staged.status ?? 1)
+  }
+}
+
 const child = spawn(
   process.execPath,
-  [cli, 'dev', '--config', override, ...process.argv.slice(2)],
+  [cli, 'dev', '--config', override, ...args],
   { cwd: root, stdio: 'inherit' },
 )
 child.on('close', (code, signal) => {

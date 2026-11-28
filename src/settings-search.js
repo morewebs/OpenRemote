@@ -24,7 +24,7 @@ export const SETTING_GROUPS = [
 ]
 
 export const SECTIONS = [
-  { id: 'new-tasks', label: 'New tasks', icon: 'sparkle', group: 'general', phone: false },
+  { id: 'new-tasks', label: 'Defaults', icon: 'sparkle', group: 'general', phone: false },
   { id: 'appearance', label: 'Appearance', icon: 'palette', group: 'general', phone: true },
   { id: 'startup', label: 'Startup', icon: 'power', group: 'general', phone: false },
   { id: 'keyboard', label: 'Keyboard', icon: 'keyboard', group: 'general', phone: false },
@@ -43,7 +43,7 @@ export const SECTIONS = [
 // A section's own search result: the tab itself is a destination, even
 // before any of its rows have data to show.
 const BLURBS = {
-  'new-tasks': 'What a new chat starts with.',
+  'new-tasks': 'Choose the app, model, effort and permissions for new chats.',
   appearance: 'How the console looks and moves.',
   startup: 'What the app does when it opens.',
   keyboard: 'Keys for every action.',
@@ -65,10 +65,10 @@ const GROUP_LABEL = Object.fromEntries(GROUPS.map((g) => [g.id, g.label]))
 const row = (key, section, label, detail, terms) => ({ key, section, label, detail, terms })
 
 const ROWS = [
-  row('new-tasks-harness', 'new-tasks', 'App', 'What a new chat starts on.', ['default', 'agent', 'cli', 'start', 'harness', 'app']),
-  row('new-tasks-model', 'new-tasks', 'Model', "The app's own catalog.", ['default', 'catalog']),
-  row('new-tasks-effort', 'new-tasks', 'Effort', "The model's own reasoning tiers.", ['reasoning', 'tier', 'thinking', 'depth']),
-  row('new-tasks-permission', 'new-tasks', 'Permission', 'What the app may do without asking.', ['approval', 'ask', 'mode']),
+  row('new-tasks-harness', 'new-tasks', 'App', 'Which coding app runs the chat.', ['default', 'agent', 'cli', 'start', 'harness', 'app']),
+  row('new-tasks-model', 'new-tasks', 'Model', 'Which model answers in the chat.', ['default', 'catalog']),
+  row('new-tasks-effort', 'new-tasks', 'Effort', 'How much reasoning the model does before answering.', ['reasoning', 'tier', 'thinking', 'depth']),
+  row('new-tasks-permission', 'new-tasks', 'Permission', 'When the app must ask before taking an action.', ['approval', 'ask', 'mode']),
   row('new-tasks-projects', 'new-tasks', 'Projects', 'The folders whose chats group under their project.', ['folder', 'workspace', 'group', 'remove', 'unregister', 'delete']),
 
   row('appearance-density', 'appearance', 'Compact density', 'Pulls the rows and gutters in.', ['spacing', 'layout', 'comfortable']),
@@ -148,6 +148,7 @@ const KEYBOARD = CATALOG.map((a) =>
 // for what lives inside it are the section's too, so "cookies" reaches the
 // Browser tab before it reaches a row inside it.
 const SECTION_TERMS = {
+  'new-tasks': ['new chat defaults', 'new tasks'],
   browser: ['history', 'cookies', 'bookmarks', 'downloads', 'clear', 'profile', 'search engine'],
   // The daemon lives inside This install now: someone typing "daemon" should
   // not have to know that the tab it moved into is named after the build.

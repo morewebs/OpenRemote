@@ -3,13 +3,13 @@ import { createPortal } from 'react-dom'
 import { Check, ClockCounterClockwise, MagnifyingGlass, X, ArrowLeft } from '@phosphor-icons/react'
 import { isMobile } from './platform.js'
 import { useBack } from './use-back.js'
-import { fitPicker, resolvePickerSpot } from './picker-anchor.js'
+import { fitPicker, fitTriggerPicker, isRealPoint, resolvePickerSpot } from './picker-anchor.js'
 import './pickermenu.css'
 import { useDialog } from './dialog-focus.js'
 
 /**
  * The cozy dropdown engine shared by the model / harness / device pickers.
- * Opens at the cursor, searches, groups (optional), keyboard-navigates,
+ * Opens next to its trigger, searches, groups (optional), keyboard-navigates,
  * clamps to the viewport, scrolls internally.
  *
  * A row may carry the catalog's own two extra facts, both rendered as the
@@ -24,8 +24,8 @@ export default function PickerMenu({
   selectedId,
   onChoose,
   onClose,
-  anchor, // { left, top }, from the pointer that opened the menu when there was one
-  getAnchor, // a live phone anchor when the keyboard moves the composer
+  anchor, // { left, top }, for point menus without a button
+  opener, // explicit trigger for shortcuts and menus opened from another menu
   portal = false, // escape the phone sheet, except when a dialog owns the menu
   renderIcon,
   renderTrailing,
@@ -36,12 +36,14 @@ export default function PickerMenu({
   hideSearch = false,
   leaving = false,
   place = 'below',
+  align = 'left',
   presentation = 'picker',
   onBack = null,
 }) {
   const actions = presentation === 'actions'
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState(0)
+  const [side, setSide] = useState(place)
   const panelRef = useRef(null)
   const ref = panelRef
   const searchRef = useRef(null)
@@ -50,12 +52,17 @@ export default function PickerMenu({
   // knowable only during the first render, while the trigger still holds focus, which
   // is why the ref is filled from the state initialiser rather than an effect.
   const triggerRef = useRef(null)
-  // The spot is decided once, during the first render, while the trigger that
-  // opened the menu still holds focus: a keyboard activation reports no point,
-  // and that is the only moment the trigger is knowable. See picker-anchor.js.
+  const openerRef = useRef(null)
+  // Capture the opener before focus moves into the menu, but measure it live
+  // so resizing and scrolling do not separate the menu from its button.
   const [spot] = useState(() => {
     const active = typeof document === 'undefined' ? null : document.activeElement
     triggerRef.current = active && active !== document.body ? active : null
+    const button = active?.closest?.('[aria-haspopup="listbox"], [data-picker]')
+    const rect = button?.getBoundingClientRect()
+    const opensHere = rect && (!isRealPoint(anchor) || button.getAttribute('aria-expanded') === 'true' ||
+      (anchor.left >= rect.left && anchor.left <= rect.right && anchor.top >= rect.top && anchor.top <= rect.bottom))
+    openerRef.current = opener ?? (opensHere ? button : null)
     return resolvePickerSpot(anchor, triggerRef.current?.getBoundingClientRect?.() ?? null)
   })
 
@@ -79,12 +86,12 @@ export default function PickerMenu({
     // The trigger is what held focus when this menu opened (see the comment above):
     // without this, closing the menu left focus on the document body, so a person who
     // chose with Enter had lost their place in the page.
-    const returnTo = triggerRef.current
+    const returnTo = triggerRef.current ?? openerRef.current
     const close = (e) => {
       if (ref.current && ref.current.contains(e.target)) return
       // The chip that opened this menu handles a second press itself. Closing
       // here would run first, and the click would open the menu again.
-      if (e.target.closest?.('[data-picker]')) return
+      if (openerRef.current?.contains(e.target) || e.target.closest?.('[data-picker]')) return
       // In the capture phase, because React delegates its handlers at the root: a
       // dialog's backdrop close ran before a bubble-phase window listener in the same
       // press, so clicking the backdrop to dismiss this menu also closed the dialog
@@ -104,47 +111,50 @@ export default function PickerMenu({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query])
 
-  // keep the menu inside the viewport
   useLayoutEffect(() => {
     if (!ref.current) return undefined
     const el = ref.current
-    // A function, run again on a resize: the clamp used to run per render only, so a
-    // menu open while the window shrank hung past the edge with no scroll to reach the
-    // rest of it. It is named apart from the `place` prop it reads, which decides
-    // whether the menu hangs above its trigger or below it.
     const keepInView = () => {
       if (!el.isConnected) return
-      const viewport = window.visualViewport
-      const height = viewport?.height ?? window.innerHeight
-      el.style.maxHeight = `min(${actions ? 620 : 380}px, ${Math.max(0, height - 16)}px)`
+      const visual = window.visualViewport
+      const viewport = {
+        width: visual?.width ?? window.innerWidth,
+        height: visual?.height ?? window.innerHeight,
+        offsetTop: visual?.offsetTop ?? 0,
+        offsetLeft: visual?.offsetLeft ?? 0,
+      }
+      const heightLimit = Math.max(0, Math.min(actions ? 620 : 380, viewport.height - 16))
+      el.style.maxHeight = `${heightLimit}px`
       if (actions && isMobile) {
         el.style.left = '0px'
-        el.style.top = `${(viewport?.offsetTop ?? 0) + height - el.getBoundingClientRect().height}px`
+        el.style.top = `${viewport.offsetTop + viewport.height - el.getBoundingClientRect().height}px`
         return
       }
+      el.style.maxWidth = `${Math.max(0, viewport.width - 16)}px`
       const size = el.getBoundingClientRect()
-      const { left, top } = fitPicker(
-        getAnchor?.() ?? spot,
-        { width: size.width, height: size.height },
-        {
-          width: viewport?.width ?? window.innerWidth,
-          height: viewport?.height ?? window.innerHeight,
-          offsetTop: viewport?.offsetTop ?? 0,
-        },
-        place,
-      )
-      el.style.left = `${left}px`
-      el.style.top = `${top}px`
+      const anchored = fitTriggerPicker(openerRef.current?.getBoundingClientRect(), size, viewport, { prefer: place, align })
+      const position = anchored ?? fitPicker(spot, size, viewport, place)
+      if (anchored) el.style.maxHeight = `${Math.min(heightLimit, anchored.maxHeight)}px`
+      el.style.left = `${position.left}px`
+      el.style.top = `${position.top}px`
+      setSide(anchored?.place ?? place)
     }
     keepInView()
     // Fonts and async rows can change the height after the first layout.
     const observer = new ResizeObserver(keepInView)
     observer.observe(el)
+    const trigger = openerRef.current
+    if (trigger) observer.observe(trigger)
+    const onScroll = (event) => {
+      if (!el.contains(event.target)) keepInView()
+    }
+    if (trigger) document.addEventListener('scroll', onScroll, true)
     window.addEventListener('resize', keepInView)
     window.visualViewport?.addEventListener('resize', keepInView)
     window.visualViewport?.addEventListener('scroll', keepInView)
     return () => {
       observer.disconnect()
+      document.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', keepInView)
       window.visualViewport?.removeEventListener('resize', keepInView)
       window.visualViewport?.removeEventListener('scroll', keepInView)
@@ -227,12 +237,11 @@ export default function PickerMenu({
   const menu = (
     <div
       ref={panelRef}
-      className={`nc-menu${isMobile ? ' is-phone' : ''}${wide ? ' nc-menu--wide' : ''}${leaving ? ' is-out' : ''}${place === 'above' ? ' is-above' : ''}${actions ? ' ca-add-menu' : ''}`}
+      className={`nc-menu${isMobile ? ' is-phone' : ''}${wide ? ' nc-menu--wide' : ''}${leaving ? ' is-out' : ''}${side === 'above' ? ' is-above' : ''}${actions ? ' ca-add-menu' : ''}`}
       role={actions ? (isMobile ? 'dialog' : 'menu') : 'listbox'}
       aria-modal={actions && isMobile ? true : undefined}
       tabIndex={-1}
       aria-label={label}
-      style={spot}
       onKeyDown={onKeyDown}
     >
       {actions && (isMobile || onBack) && <div className="ca-add-heading">

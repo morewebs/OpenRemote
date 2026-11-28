@@ -21,6 +21,14 @@ test('section ids are unique and every entry points at one', () => {
   assert.equal(keys.size, SETTINGS_ENTRIES.length, 'entry keys are unique')
 })
 
+test('Defaults is searchable by its current and previous section names', () => {
+  for (const query of ['defaults', 'new chat defaults', 'new tasks']) {
+    const result = searchSettings(query, SETTINGS_ENTRIES)[0]
+    assert.equal(result.key, 'new-tasks')
+    assert.equal(result.label, 'Defaults')
+  }
+})
+
 test('every section sits in a declared group and no group is empty', () => {
   const groupIds = new Set(SETTING_GROUPS.map((g) => g.id))
   for (const section of SECTIONS) {

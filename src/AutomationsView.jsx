@@ -16,11 +16,15 @@ import {
   X,
 } from '@phosphor-icons/react'
 import AutomationForm from './AutomationForm.jsx'
+import AutomationReview from './AutomationReview.jsx'
+import AutomationRunHistory from './AutomationRunHistory.jsx'
+import { automationPresets, presetDraft, suggestPresets } from './automation-presets.js'
 import PillComposer from './PillComposer.jsx'
 import { useConsole } from './state/console.jsx'
 import { harnessLabel } from './harness-names.js'
 import {
   CONNECTOR_KINDS,
+  PRIORITY_LABELS,
   RULE_EMPTY_NONE,
   RULE_SEARCH_HINT_FROM,
   machineNotice,
@@ -67,6 +71,7 @@ export default function AutomationsView({ onOpenChat }) {
   } = useConsole()
   const kb = useKeyboard()
   const [editing, setEditing] = useState(null) // null | {} (new) | rule
+  const [scanning, setScanning] = useState(false)
   const [busyId, setBusyId] = useState(null)
   const [error, setError] = useState(null)
   // The sentence a failed action produced, kept where the caller of `run` can
@@ -100,6 +105,15 @@ export default function AutomationsView({ onOpenChat }) {
   }, [])
 
   const rules = automations ?? []
+  const sessionIds = useMemo(() => new Set((sessions ?? []).map(({ id }) => id)), [sessions])
+  const suggestions = useMemo(
+    () => scanning ? suggestPresets({ sessions: sessions ?? [], projects: projects ?? [], rules: automations ?? [] }) : [],
+    [scanning, sessions, projects, automations],
+  )
+  const openPreset = (preset, workspace) => {
+    setArmed(clearRow())
+    setEditing({ ...presetDraft(preset), ...(workspace ? { workspace } : {}) })
+  }
   // The daemon's own harness list, so a rule on a plugin's harness prints the
   // name that plugin ships. The list and the search read the same one.
   const harnesses = capabilities?.harnesses ?? null
@@ -303,6 +317,40 @@ export default function AutomationsView({ onOpenChat }) {
         </button>
       </header>
 
+      <AutomationReview rules={rules} sessionIds={sessionIds} onOpenChat={onOpenChat} />
+
+      <details className="am-presets">
+        <summary>Start from a template</summary>
+        <div className="am-preset-list">
+          {automationPresets().map((preset) => (
+            <button key={preset.id} type="button" onClick={() => openPreset(preset)}>
+              <strong>{preset.name}</strong>
+              <span>{preset.description}</span>
+            </button>
+          ))}
+        </div>
+      </details>
+
+      <details className="am-presets" onToggle={(event) => setScanning(event.currentTarget.open)}>
+        <summary>Suggestions from local chats</summary>
+        {scanning && (
+          <>
+            <p className="am-suggestion-note">Uses recent chat titles only. Nothing is sent or started.</p>
+            {suggestions.length ? (
+              <div className="am-preset-list">
+                {suggestions.map(({ key, workspace, preset, count }) => (
+                  <button key={key} type="button" onClick={() => openPreset(preset, workspace)}>
+                    <strong>{preset.name}</strong>
+                    <span className="pv">{workspace}</span>
+                    <span>{count} chats with matching titles</span>
+                  </button>
+                ))}
+              </div>
+            ) : <p className="am-suggestion-note">No repeated tasks found in registered projects.</p>}
+          </>
+        )}
+      </details>
+
       {/* The list's one way in. The field and its hint arrive together, at
           the threshold ruleSearchHint owns: below it the list fits at a
           glance, and a field with an icon and no words would be a control
@@ -414,7 +462,10 @@ export default function AutomationsView({ onOpenChat }) {
             <div key={rule.id} className={`am-rule${rule.enabled ? '' : ' off'}`}>
               <div className="am-rule-main">
                 <div className="am-rule-body">
-                  <div className="am-name pv">{rule.name}</div>
+                  <div className="am-rule-title">
+                    <div className="am-name pv">{rule.name}</div>
+                    {PRIORITY_LABELS[rule.priority] && <span className="am-priority">{PRIORITY_LABELS[rule.priority]}</span>}
+                  </div>
                   <div className="am-line">
                     {blockedReason ? blockedReason + ' · ' : ''}
                     {whenSentence(rule.trigger)} · {harnessLabel(rule.harness, harnesses)}
@@ -510,6 +561,10 @@ export default function AutomationsView({ onOpenChat }) {
               {rule.enabled && missing && machineHere && (
                 <p className="am-note">{harnessLabel(rule.harness, harnesses)} is not installed.</p>
               )}
+              {!rule.enabled && rule.pause_on_failures && rule.consecutive_failures >= 3 && (
+                <p className="am-note">Paused after three consecutive failures. Enable the rule to try again.</p>
+              )}
+              <AutomationRunHistory runs={rule.runs} onOpenChat={onOpenChat} sessionIds={sessionIds} />
             </div>
           )
         })}

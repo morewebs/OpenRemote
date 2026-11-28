@@ -184,46 +184,22 @@ export function categories(entries) {
   return [...new Set((entries ?? []).map((e) => e.category).filter(Boolean))].sort()
 }
 
-// Derive 1-2 uppercase characters from a plugin name for its tile monogram.
-// Starts with two digits if present (e.g. '42crunch' -> '42'), initials of
-// the first two words (e.g. 'agent-sdk' -> 'AS'), the first two letters of a
-// single word ('docker' -> 'DO'), or 'PL' when empty or non-alphanumeric.
-export function pluginInitials(name) {
-  if (!name || typeof name !== 'string') return 'PL'
-  const trimmed = name.trim()
-  const leadingDigits = trimmed.match(/^(\d{2})/)
-  if (leadingDigits) return leadingDigits[1]
-  const words = trimmed.match(/[a-zA-Z0-9]+/g)
-  if (!words || words.length === 0) return 'PL'
-  if (words.length >= 2) {
-    return (words[0][0] + words[1][0]).toUpperCase()
+// Catalog and installed ids end in @marketplace. The suffix is the source
+// of the listing and must never determine which mark the plugin gets.
+export function resolvePluginMark(marks, id, name) {
+  const slug = (value) => (value ?? '').toLowerCase().match(/[a-z0-9]+/g)?.join('-') ?? ''
+  const keys = [slug(id?.split('@', 1)[0]), slug(name)]
+  for (const key of keys) {
+    if (Object.hasOwn(marks, key)) return marks[key]
   }
-  const single = words[0]
-  if (single.length >= 2) {
-    return single.slice(0, 2).toUpperCase()
+  // Integrations often add a qualifier, such as grafana-cloud-mcp. Match
+  // whole words so a name such as "Asanafy" doesn't get the Asana logo.
+  for (let key of keys) {
+    while (key.includes('-')) {
+      key = key.slice(0, key.lastIndexOf('-'))
+      if (Object.hasOwn(marks, key)) return marks[key]
+    }
   }
-  return single.toUpperCase()
-}
-
-// Recognized tool and author brand keys mapped from plugin id or name.
-// Maps github, gitlab, docker, android, aws, slack, pdf, jupyter, python, figma, freebuff
-// to canonical brand keys, or returns null.
-export function resolvePluginBrand(id, name) {
-  const text = `${id ?? ''} ${name ?? ''}`.toLowerCase()
-  if (!text.trim()) return null
-
-  if (text.includes('gitlab')) return 'gitlab'
-  if (text.includes('github')) return 'github'
-  if (text.includes('docker')) return 'docker'
-  if (text.includes('android')) return 'android'
-  if (text.includes('slack')) return 'slack'
-  if (text.includes('jupyter')) return 'jupyter'
-  if (text.includes('python')) return 'python'
-  if (text.includes('figma')) return 'figma'
-  if (text.includes('freebuff')) return 'freebuff'
-  if (/(?:^|[^a-z0-9])aws(?:[^a-z0-9]|$)/.test(text)) return 'aws'
-  if (/(?:^|[^a-z0-9])pdf(?:[^a-z0-9]|$)/.test(text)) return 'pdf'
-
   return null
 }
 

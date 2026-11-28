@@ -4,7 +4,7 @@ import { CaretRight } from '@phosphor-icons/react'
 import { captureOpener, focusOpener } from './dialog-focus.js'
 import { useBack } from './use-back.js'
 import { isMobile } from './platform.js'
-import { fitPicker } from './picker-anchor.js'
+import { fitPicker, fitTriggerPicker } from './picker-anchor.js'
 import { SUBMENU_LINGER_MS, menuActions, stepCursor, submenuPlace } from './context-menu.js'
 import './pickermenu.css'
 import './contextmenu.css'
@@ -21,7 +21,7 @@ import './contextmenu.css'
  * icon actions with inline: true share a row. The rules live in context-menu.js.
  * Pass x/y for a pointer menu or anchor for a button that toggles this menu.
  */
-export default function ContextMenu({ x, y, anchor = null, anchorSide = 'below', items, onClose, compact = false, label = null }) {
+export default function ContextMenu({ x, y, anchor = null, anchorSide = 'below', anchorAlign = 'right', items, onClose, compact = false, label = null }) {
   const menuId = useId()
   const ref = useRef(null)
   const subRef = useRef(null)
@@ -88,8 +88,7 @@ export default function ContextMenu({ x, y, anchor = null, anchorSide = 'below',
     }
   }, [anchor])
 
-  // A button menu aligns to its right edge, so it stays under the trigger
-  // whether that button is at the window edge or inside a split pane.
+  // Button menus stay beside their trigger; right-click menus stay at the pointer.
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
@@ -99,16 +98,17 @@ export default function ContextMenu({ x, y, anchor = null, anchorSide = 'below',
       const width = viewport?.width ?? window.innerWidth
       const height = viewport?.height ?? window.innerHeight
       const offsetTop = viewport?.offsetTop ?? 0
+      const offsetLeft = viewport?.offsetLeft ?? 0
+      el.style.maxWidth = `${Math.max(0, width - 16)}px`
       el.style.maxHeight = `${Math.max(0, height - 16)}px`
       const size = el.getBoundingClientRect()
       const trigger = anchor?.getBoundingClientRect()
-      const spot = trigger ? {
-        left: trigger.right - size.width,
-        top: anchorSide === 'above' ? trigger.top - size.height - 6 : trigger.bottom + 6,
-      } : { left: x, top: y }
-      const at = fitPicker(spot, size, { width, height, offsetTop })
+      const view = { width, height, offsetTop, offsetLeft }
+      const attached = fitTriggerPicker(trigger, size, view, { prefer: anchorSide, align: anchorAlign })
+      const at = attached ?? fitPicker({ left: x ?? 8, top: y ?? 8 }, size, view)
+      if (attached) el.style.maxHeight = `${attached.maxHeight}px`
       el.style.left = `${at.left}px`
-      el.style.top = `${at.top}px`
+      el.style.top = `${attached?.visualTop ?? at.top}px`
       const row = rows.current[open]
       if (!list || !row) return
       list.style.maxHeight = `${Math.max(0, height - 16)}px`
@@ -139,7 +139,7 @@ export default function ContextMenu({ x, y, anchor = null, anchorSide = 'below',
       window.visualViewport?.removeEventListener('resize', fit)
       window.visualViewport?.removeEventListener('scroll', fit)
     }
-  }, [x, y, anchor, anchorSide, open])
+  }, [x, y, anchor, anchorSide, anchorAlign, open])
 
   const run = (item) => {
     if (item.disabled) return

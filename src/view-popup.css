@@ -10,7 +10,15 @@
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   padding: 28px;
+}
+
+.vp-backdrop::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   background: rgba(0, 0, 0, 0.55);
+  pointer-events: none;
 }
 
 .vp-window {
@@ -80,18 +88,24 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .vp-backdrop {
-    animation: none;
+/* Animate the paint, not the window's geometry. The controls and any
+   anchored pickers are in their final positions from the first frame. */
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-motion]) .vp-backdrop::before {
+    --motion-from: 0;
+    animation: ui-settle var(--motion-menu) var(--motion-out);
   }
 
-  .vp-close {
-    transition: none;
+  html:not([data-reduce-motion]) .vp-window {
+    --motion-from: 0.72;
+    animation: ui-settle var(--motion-menu) var(--motion-out);
   }
 }
 
-html[data-reduce-motion] .vp-backdrop {
-  animation: none;
+@media (prefers-reduced-motion: reduce) {
+  .vp-close {
+    transition: none;
+  }
 }
 
 html[data-reduce-motion] .vp-close {

@@ -1,3 +1,159 @@
+.am-presets,
+.am-run-history {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.am-presets {
+  margin: 12px 0 18px;
+}
+
+.am-presets summary,
+.am-run-history summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.am-preset-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.am-preset-list button {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  cursor: pointer;
+}
+
+.am-preset-list button:hover {
+  background: var(--bg-hover);
+}
+
+.am-preset-list button span,
+.am-run-history summary span {
+  color: var(--text-3);
+}
+
+.am-preset-list button span {
+  overflow-wrap: anywhere;
+}
+
+.am-suggestion-note {
+  margin: 6px 0 0;
+  color: var(--text-3);
+}
+
+.am-rule-title,
+.af-priorities,
+.af-pause-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.af-priorities {
+  flex-wrap: wrap;
+  margin: 6px 0 10px;
+}
+
+.af-priorities .af-chip.on {
+  color: var(--text-1);
+  background: var(--bg-hover);
+  outline: 1px solid currentColor;
+  outline-offset: -1px;
+}
+
+.af-pause-option {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.af-date {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-hover);
+  color: var(--text-1);
+  font: inherit;
+}
+
+.am-priority {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.am-run-history {
+  margin-top: 7px;
+}
+
+.am-run-history summary span {
+  margin-inline-start: 6px;
+}
+
+.am-review summary span {
+  margin-inline-start: 6px;
+  color: var(--text-3);
+}
+
+.am-review-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 8px 0;
+}
+
+.am-review .dv-act[aria-pressed="true"] {
+  color: var(--text-1);
+  background: var(--bg-hover);
+}
+
+.am-review .am-run-list li {
+  padding-block: 5px;
+}
+
+.am-review-rule {
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+
+.am-run-list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.am-run-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 24px;
+  border-top: 1px solid var(--line);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.am-run-status {
+  color: var(--text-2);
+}
+
+.am-run-status--completed {
+  color: var(--green);
+}
+
 /* automations - compact rule rows: name + one dim line at rest,
    actions revealed on hover, a real switch for enabled state */
 

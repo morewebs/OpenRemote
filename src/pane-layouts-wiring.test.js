@@ -10,11 +10,13 @@ const area = source('SplitArea.jsx')
 const css = source('split.css')
 const panel = source('WorkspaceLayouts.jsx')
 const sidebar = source('Sidebar.jsx')
+const footer = source('SidebarFooter.jsx')
 
 test('the sidebar owns one workspace layout control and pane headers keep only pane actions', () => {
-  assert.equal((sidebar.match(/aria-label="Workspace layout"/g) ?? []).length, 1)
-  assert.match(sidebar, /aria-haspopup="menu" aria-expanded=\{workspaceLayoutOpen\}/)
-  assert.match(sidebar, /onClick=\{onWorkspaceLayout\}/)
+  assert.equal((footer.match(/data-picker="workspace-layout"/g) ?? []).length, 1)
+  assert.match(footer, /label="Workspace layout"/)
+  assert.match(footer, /aria-haspopup="menu"\s+aria-expanded=\{workspaceLayoutOpen\}/)
+  assert.match(footer, /onClick=\{onWorkspaceLayout\}/)
   const actions = area.slice(area.indexOf('<div className="split-actions">'), area.indexOf('</header>'))
   assert.match(actions, /Maximize pane/)
   assert.match(actions, /Close this pane/)
@@ -61,7 +63,8 @@ test('save-as is offered only when the window holds more than one pane', () => {
 })
 
 test('the shell callbacks reach the centralized panel rather than every pane', () => {
-  assert.match(sidebar, /!isMobile && onWorkspaceLayout && <button/)
+  assert.match(footer, /!isMobile && onWorkspaceLayout && \(/)
+  assert.match(sidebar, /<SidebarFooter[^>]*onWorkspaceLayout=\{onWorkspaceLayout\}[^>]*workspaceLayoutOpen=\{workspaceLayoutOpen\}/)
   assert.match(area, /onSaveLayout = null,/)
   assert.match(area, /onRestoreLayout = null,/)
   assert.match(area, /currentChat = null,/)

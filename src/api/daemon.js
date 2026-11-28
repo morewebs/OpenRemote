@@ -902,6 +902,8 @@ export class DaemonApi {
       workspace: rule.workspace,
       machine: rule.machine,
       task: rule.task,
+      ...(rule.priority ? { priority: rule.priority } : {}),
+      pause_on_failures: rule.pause_on_failures === true,
       ...(rule.id ? { id: rule.id, enabled: rule.enabled } : {}),
     })
   }

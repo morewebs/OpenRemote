@@ -209,6 +209,28 @@
   margin-bottom: 16px;
 }
 
+/* Give a category change a cue without moving or fading its controls. */
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-motion]) .stg-section:not([hidden]) .stg-title {
+    animation: stg-title-in 120ms var(--motion-out);
+  }
+}
+
+@keyframes stg-title-in {
+  from {
+    opacity: 0.65;
+    translate: 0 3px;
+  }
+}
+
+.stg-model-choice {
+  gap: 6px;
+}
+
+.stg-project-list {
+  margin-top: 12px;
+}
+
 .stg-title {
   margin: 0;
   font-size: 16px;

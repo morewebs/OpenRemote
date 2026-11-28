@@ -33,6 +33,7 @@ import { chatSendActions } from './chat-send.js'
 import PickerMenu from './PickerMenu.jsx'
 import ComposerOptions from './ComposerOptions.jsx'
 import { EffortSlider, EffortLabel, effortLabel } from './NewChat.jsx'
+import { composerPickerTrigger } from './picker-anchor.js'
 import { EndpointManagerModal } from './EndpointManager.jsx'
 import { hasTauri, isMobile } from './platform.js'
 import { findDevServers } from './devservers.js'
@@ -639,6 +640,7 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
   const [customDraft, setCustomDraft] = useState('')
   const scrollRef = useRef(null)
   const composerRef = useRef(null)
+  const composerBoxRef = useRef(null)
   const inputRef = useRef(null)
   const rail = railItems(chat)
   const quiet = quietRail(rail)
@@ -957,13 +959,6 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chat.harness, connection.state, customEndpoints, elsewhere ? chat.executor : null])
 
-  const boxSpot = (edge = 'left') => {
-    const rect = composerRef.current?.querySelector('.cv-box')?.getBoundingClientRect()
-    if (!rect || !(rect.width > 0)) return { x: 16, y: 16 }
-    const x = edge === 'right' ? Math.round(rect.right - 264) : Math.round(rect.left)
-    return { x, y: Math.round(rect.top) }
-  }
-
   const hidePicker = () => {
     if (!picker || pickerLeavingRef.current) return
     pickerLeavingRef.current = true
@@ -975,15 +970,17 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
     }, 160)
   }
 
-  const togglePicker = (kind, edge = 'left') => () => {
+  const togglePicker = (kind) => (e) => {
     if (picker?.kind === kind) {
       hidePicker()
-      return
+      return true
     }
-    if (pickerLeavingRef.current) return
-    const spot = boxSpot(edge)
+    if (pickerLeavingRef.current) return false
+    const opener = e?.currentTarget ?? composerPickerTrigger(composerBoxRef.current, kind)
+    if (!opener) return false
     setPickerLeaving(false)
-    setPicker({ kind, x: spot.x, y: spot.y })
+    setPicker({ kind, opener })
+    return true
   }
 
   const leaveEffort = () => {
@@ -997,9 +994,16 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
     }, 160)
   }
 
-  const toggleEffort = () => {
-    if (picker?.kind === 'effort') leaveEffort()
-    else if (!effortLeavingRef.current) setPicker({ kind: 'effort', x: 1, y: 1 })
+  const toggleEffort = (e) => {
+    if (picker?.kind === 'effort') {
+      leaveEffort()
+      return true
+    }
+    if (effortLeavingRef.current) return false
+    const opener = e?.currentTarget ?? composerPickerTrigger(composerBoxRef.current, 'effort')
+    if (!opener) return false
+    setPicker({ kind: 'effort', opener })
+    return true
   }
 
   const applySettings = async (settings) => {
@@ -1145,17 +1149,6 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
   // The keyboard acts on the focused pane's chat (keyboard.jsx). A key
   // whose action can't happen here - no running turn to interrupt, no
   // model list - falls through untouched.
-  const openPickerAt = (kind) => {
-    const el = composerRef.current?.querySelector(`[data-picker="${kind}"]`)
-    if (!el) return false
-    if (picker?.kind === kind) {
-      hidePicker()
-      return true
-    }
-    const spot = boxSpot(kind === 'permission' ? 'right' : 'left')
-    setPicker({ kind, x: spot.x, y: spot.y })
-    return true
-  }
   const permissionWords = harness?.permission_modes ?? []
   const canPickPermission = permissionWords.length > 0 && canChange.permission && !chat.running
   useShortcut(
@@ -1183,17 +1176,17 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
     },
     focused,
   )
-  useShortcut('pick-model', () => openPickerAt('model'), focused)
-  useShortcut('pick-harness', () => onChooseApp ? openPickerAt('harness') : false, focused)
+  useShortcut('pick-model', () => canChange.model && modelItems.length ? togglePicker('model')() : false, focused)
+  useShortcut('pick-harness', () => onChooseApp ? togglePicker('harness')() : false, focused)
   useShortcut(
     'pick-effort',
     () => {
       if (!canChange.effort || efforts.length === 0) return false
-      toggleEffort()
+      return toggleEffort()
     },
     focused,
   )
-  useShortcut('pick-permission', () => openPickerAt('permission'), focused)
+  useShortcut('pick-permission', () => canPickPermission ? togglePicker('permission')() : false, focused)
   useShortcut(
     'toggle-fast',
     () => {
@@ -1455,7 +1448,7 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
             <Globe size={13} />
           </button>
         )}
-        <div className="cv-box" onDragOver={attachInput.onDragOver} onDrop={attachInput.onDrop}>
+        <div className="cv-box" ref={composerBoxRef} onDragOver={attachInput.onDragOver} onDrop={attachInput.onDrop}>
           {menus.element}
           {queue.length > 0 && (
             <div className="cv-queue">
@@ -1607,7 +1600,7 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
                   leaving={pickerLeaving}
                   place="above"
                   onClose={hidePicker}
-                  anchor={{ left: picker.x, top: picker.y }}
+                  opener={picker.opener}
                   renderSubline={(m) =>
                     m.group ? <span className="nc-item-sub">via {m.group}</span> : null
                   }
@@ -1644,12 +1637,7 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
                       tiers={efforts}
                       value={chat.effort}
                       leaving={effortLeaving}
-                      place="above"
-                      spot={(() => {
-                        const rect = composerRef.current?.querySelector('.cv-box')?.getBoundingClientRect()
-                        if (!rect || !(rect.width > 0)) return null
-                        return { left: Math.round(rect.left), top: Math.round(rect.top) }
-                      })()}
+                      opener={picker?.opener}
                       fast={Boolean(chat.fast)}
                       fastSupported={canChange.fast && harness?.fast_supported === true}
                       onEffort={(tier) => applySettings({ effort: tier })}
@@ -1701,7 +1689,7 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
                   leaving={pickerLeaving}
                   place="above"
                   onClose={hidePicker}
-                  anchor={{ left: picker.x, top: picker.y }}
+                  opener={picker.opener}
                   footer={
                     <button
                       type="button"
@@ -1732,7 +1720,7 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
               </button>
               {picker?.kind === 'harness' && <PickerMenu label="App" portal place="above" searchPlaceholder="Search apps"
                 items={elsewhere && !appCaps && !appError ? [{ id: '__loading__', name: 'Loading Apps…', disabled: true }] : availableApps.map(app => ({ id: app.id, name: harnessLabel(app), disabled: app.id !== chat.harness && !onChooseApp }))}
-                groups={null} selectedId={chat.harness} leaving={pickerLeaving} onClose={hidePicker} anchor={{ left: picker.x, top: picker.y }}
+                groups={null} selectedId={chat.harness} leaving={pickerLeaving} onClose={hidePicker} opener={picker.opener}
                 note={appError ?? 'Choose another App to prepare a new chat with your draft and project.'}
                 renderIcon={app => <HarnessMark harness={app.id} size={16} />}
                 onChoose={id => {
@@ -1748,7 +1736,7 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
             {compactControls && <ComposerOptions items={[
               { label: `App: ${harnessText}`, disabled: !onChooseApp, onSelect: togglePicker('harness') },
               ...(canChange.effort && efforts.length ? [{ label: `Effort: ${chat.effort ? effortLabel(chat.effort) : 'App default'}`, onSelect: toggleEffort }] : []),
-              ...((harness?.permission_modes ?? []).length ? [{ label: `Permission: ${chat.permissionMode ?? 'App default'}`, disabled: !canChange.permission || chat.running, onSelect: togglePicker('permission', 'right') }] : []),
+              ...((harness?.permission_modes ?? []).length ? [{ label: `Permission: ${chat.permissionMode ?? 'App default'}`, disabled: !canChange.permission || chat.running, onSelect: togglePicker('permission') }] : []),
               ...(canSwitchEndpoint ? [{ label: 'Model provider', onSelect: togglePicker('endpoint') }] : []),
             ]} />}
             <div className="nc-send-group">
@@ -1771,7 +1759,7 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
                     type="button"
                     className="nc-meta"
                     data-unset={!chat.permissionMode || undefined}
-                    onClick={togglePicker('permission', 'right')}
+                    onClick={togglePicker('permission')}
                     aria-haspopup="listbox"
                     aria-expanded={picker?.kind === 'permission'}
                     data-picker="permission"
@@ -1793,6 +1781,7 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
                 <PickerMenu
                   label="Permission"
                   portal
+                  align="right"
                   searchPlaceholder="Search permission words"
                   items={(harness?.permission_modes ?? []).map((word) => ({
                     id: word.w,
@@ -1804,7 +1793,7 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
                   leaving={pickerLeaving}
                   place="above"
                   onClose={hidePicker}
-                  anchor={{ left: picker.x, top: picker.y }}
+                  opener={picker.opener}
                   renderSubline={(item) =>
                     item.id === harness?.default_permission ? (
                       <span className="nc-item-sub">

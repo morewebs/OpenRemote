@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { orderProjects, moveProject, filterProjectRows, projectRows, loadProjectPreferences, storeProjectPreferences, collapseOtherProjects, pruneCollapsedProjects } from './project-workflow.js'
+import { orderProjects, moveProject, placeProject, filterProjectRows, projectRows, loadProjectPreferences, storeProjectPreferences, collapseOtherProjects, pruneCollapsedProjects } from './project-workflow.js'
 
 const projects = [
   { id: 'b', folders: ['/work/beta'] },
@@ -28,6 +28,26 @@ test('movement follows the displayed order and never crosses the pinned boundary
   assert.equal(moved.sort, 'manual')
   assert.deepEqual(ids(orderProjects(projects, rows, moved)), ['c', 'b', 'a'])
   assert.deepEqual(moveProject(orderProjects(projects, rows, prefs), 'a', -1, prefs), prefs)
+})
+
+test('dragging places a project before or after its target instead of swapping them', () => {
+  const prefs = { sort: 'name', pins: [] }
+  const displayed = orderProjects(projects, rows, prefs)
+  assert.deepEqual(ids(displayed), ['a', 'b', 'c'])
+  assert.deepEqual(placeProject(displayed, 'a', 'c', 'after', prefs), { ...prefs, sort: 'manual', order: ['b', 'c', 'a'] })
+  assert.deepEqual(placeProject(displayed, 'c', 'a', 'before', prefs), { ...prefs, sort: 'manual', order: ['c', 'a', 'b'] })
+  assert.equal(placeProject(displayed, 'b', 'a', 'after', prefs), prefs, 'a no-op does not switch to manual sorting')
+  assert.equal(placeProject(displayed, 'b', 'removed', 'after', prefs), prefs)
+  assert.equal(placeProject(displayed, 'b', 'c', 'unknown', prefs), prefs)
+})
+
+test('project placement reorders pinned projects without changing which projects are pinned', () => {
+  const prefs = { sort: 'manual', pins: ['c', 'a'], order: ['c', 'a', 'b'] }
+  const displayed = orderProjects(projects, rows, prefs)
+  const next = placeProject(displayed, 'c', 'a', 'after', prefs)
+  assert.deepEqual(next, { ...prefs, order: ['a', 'c', 'b'] })
+  assert.equal(placeProject(displayed, 'b', 'a', 'before', prefs), prefs)
+  assert.equal(placeProject(displayed, 'a', 'b', 'after', prefs), prefs)
 })
 
 test('project name and folder searches keep their chats; title searches retain matching rows only', () => {

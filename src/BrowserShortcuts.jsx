@@ -164,8 +164,7 @@ export default function BrowserShortcuts({ onOpen, onError }) {
               title="Edit or remove"
               aria-label="Edit or remove"
               onClick={(e) => {
-                const r = e.currentTarget.getBoundingClientRect()
-                setMenu({ tile: t, x: r.left, y: r.bottom + 4 })
+                setMenu({ tile: t, anchor: e.currentTarget })
               }}
             >
               <DotsThreeVertical size={14} weight="bold" />
@@ -196,8 +195,8 @@ export default function BrowserShortcuts({ onOpen, onError }) {
       )}
       {menu && (
         <ContextMenu
-          x={menu.x}
-          y={menu.y}
+          anchor={menu.anchor}
+          anchorAlign="left"
           onClose={() => setMenu(null)}
           items={[
             { label: 'Edit shortcut', icon: <PencilSimple size={14} />, onSelect: () => setDialog({ tile: menu.tile }) },

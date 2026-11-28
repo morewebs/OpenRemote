@@ -23,8 +23,6 @@
 
 .ctx-menu.is-phone {
   width: 280px;
-  /* A translated entrance would briefly push a clamped list off screen. */
-  animation: none;
 }
 
 .ctx-menu.is-phone .nc-item {
