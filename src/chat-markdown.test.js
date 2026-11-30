@@ -191,3 +191,20 @@ test('the sentence after a copy says the count, and the shortened sections when 
   assert.equal(copiedLine({ lines: 42, shortened: 1 }), 'Copied 42 lines (1 section shortened).')
   assert.equal(copiedLine({ lines: 42, shortened: 3 }), 'Copied 42 lines (3 sections shortened).')
 })
+
+test('conversation copy keeps the answer and decision, not background chatter or command output', () => {
+  const chat = chatOf([
+    message('user', 'Why is CI red?'),
+    message('agent', 'I will check the logs.'),
+    tool({ result: 'terminal-only output' }),
+    message('agent', 'The format check failed.'),
+    { kind: 'decision', input: { questions: [{ question: 'Retry now?' }] }, pending: true },
+  ], { status: 'idle' })
+  const clean = chatMarkdown(chat, { conversationOnly: true }).text
+  assert.match(clean, /Why is CI red\?/)
+  assert.match(clean, /The format check failed\./)
+  assert.match(clean, /Retry now\?/)
+  assert.doesNotMatch(clean, /terminal-only output|I will check the logs/)
+  assert.match(chatMarkdown(chat).text, /terminal-only output/)
+  assert.equal(canCopyChat(chatOf([tool()]), { conversationOnly: true }), false)
+})

@@ -166,6 +166,22 @@ impl Registry {
         check(response)
     }
 
+    /// Teams metadata uses the account OAuth token, not an enrolled device.
+    pub async fn teams(
+        &self,
+        method: &str,
+        path: &str,
+        account_token: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, RegistryError> {
+        let url = self.url(&format!("/teams{path}"));
+        check(
+            self.http
+                .json(method, &url, Some(account_token), body)
+                .await?,
+        )
+    }
+
     pub async fn patch(
         &self,
         bearer: &str,

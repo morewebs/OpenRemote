@@ -53,6 +53,22 @@ test('a 401 renews even an apparently fresh token and retries the account reques
   assert.deepEqual(calls.map((call) => call[1]), ['Bearer old', null, 'Bearer new'])
 })
 
+test('an authenticated team mutation preserves its method and body on a single OAuth renewal', async () => {
+  const attempts = []
+  const signal = new AbortController().signal
+  const session = setup(async (url, init) => {
+    if (url.endsWith('/oauth/token')) return renewed()
+    attempts.push([init.method, init.headers.Authorization, JSON.parse(init.body)])
+    assert.equal(init.signal, signal)
+    return init.headers.Authorization === 'Bearer old'
+      ? new Response('', { status: 401 })
+      : Response.json({ id: 'team-id' }, { status: 201 })
+  }, { ...expired, expiresAt: 999999 })
+  const body = { name: 'Studio', request_id: 'same-request' }
+  assert.equal((await session.request(target, '/teams', { method: 'POST', body, signal })).status, 201)
+  assert.deepEqual(attempts, [['POST', 'Bearer old', body], ['POST', 'Bearer new', body]])
+})
+
 test('concurrent requests share one refresh instead of reusing a rotating token', async () => {
   let calls = 0
   const session = setup(async () => { calls++; await new Promise((resolve) => setTimeout(resolve, 5)); return renewed() })

@@ -11,8 +11,9 @@ function StopReply({ onInterrupt, onEnd }) {
   return (
     <div className="cv-stop-group">
       <button type="button" className="nc-send cv-run-button" onClick={onInterrupt}
+        aria-label="Stop reply"
         title={interruptHint('Stop the reply and hold any queued messages; the chat stays open')}>
-        <Stop size={12} weight="fill" aria-hidden="true" /> Stop
+        <Stop size={12} weight="fill" aria-hidden="true" /><span>Stop</span>
       </button>
       <button type="button" className="cv-run-more" aria-label="Run actions" title="Run actions"
         aria-haspopup="menu" aria-expanded={Boolean(anchor)}

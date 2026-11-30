@@ -29,6 +29,14 @@ pub fn router(app: Arc<App>) -> Router {
             post(crate::cloud_http::cancel_sign_in),
         )
         .route("/cloud/signout", post(crate::cloud_http::sign_out))
+        .route(
+            "/cloud/teams",
+            get(crate::cloud_http::teams).post(crate::cloud_http::teams),
+        )
+        .route(
+            "/cloud/teams/{*rest}",
+            axum::routing::any(crate::cloud_http::teams),
+        )
         .route("/cloud/devices", get(crate::cloud_http::devices))
         .route(
             "/cloud/devices/{id}",

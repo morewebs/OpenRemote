@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { quietRail, railActivity, reasoningLabel, toolHint, workLabel, workStep } from './quiet-rail.js'
+import { activitySummary, quietRail, railActivity, reasoningLabel, toolHint, workLabel, workStep } from './quiet-rail.js'
 
 const prompt = { kind: 'message', id: 'prompt', role: 'user' }
 const activeStep = { kind: 'tool', id: 'step', name: 'Read', result: null }
@@ -144,4 +144,57 @@ test('garbled characters in a command\'s output are repaired, and the received t
   // Clean output is untouched, and a tool that is not a command is not read.
   assert.equal(workStep(run('a', 'ls', 'plain')).repaired, false)
   assert.equal(workStep({ kind: 'tool', id: 'f', name: 'Read', input: { file_path: 'a.md' }, result: garbled }).out, garbled)
+})
+
+test('settled turns keep the reply prominent and put interleaved commands and updates behind one activity row', () => {
+  const update = { kind: 'message', id: 'update', role: 'agent', text: 'I will check the logs.' }
+  const thought = { kind: 'reasoning', id: 'thought', text: 'internal thought' }
+  const command = run('test', 'npm test', 'raw terminal output')
+  const reply = { ...update, id: 'reply', text: 'CI is green.' }
+  const next = { ...prompt, id: 'next' }
+  const items = [prompt, update, thought, command, reply, next]
+  const rail = quietRail(items, { status: 'running' })
+  assert.deepEqual(rail.map(item => item.kind), ['message', 'activity', 'message', 'message'])
+  assert.deepEqual(rail[1].items, quietRail([update, thought, command]))
+  assert.equal(rail[2], reply)
+  assert.deepEqual(items, [prompt, update, thought, command, reply, next])
+})
+
+test('live updates, decisions, daemon notes, and assistant text in interrupted turns remain visible', () => {
+  const update = { kind: 'message', id: 'update', role: 'agent', text: 'The service returned a partial result.' }
+  const decision = { kind: 'decision', id: 'approve', pending: true }
+  const note = { kind: 'message', id: 'note', role: 'note' }
+  assert.deepEqual(quietRail([prompt, update, activeStep, decision], { status: 'waiting' }).map(i => i.kind),
+    ['message', 'message', 'work', 'decision'])
+  assert.deepEqual(quietRail([prompt, update, note, activeStep], { status: 'failed' }).map(i => i.id),
+    ['prompt', 'update', 'note', 'work-step'])
+  const completedDecision = { ...decision, pending: false }
+  assert.ok(quietRail([prompt, activeStep, completedDecision, update], { status: 'idle' }).includes(completedDecision))
+  assert.equal(quietRail([prompt, update, activeStep], { status: 'failed' })[1], update)
+})
+
+test('an idle turn still folds when the app subsequently stops, but an interrupted turn does not', () => {
+  const command = run('test', 'npm test')
+  const reply = { kind: 'message', id: 'reply', role: 'agent', text: 'CI is green.' }
+  assert.deepEqual(quietRail([prompt, command, reply], { status: 'failed', lastIdlePromptId: prompt.id }).map(i => i.kind),
+    ['message', 'activity', 'message'])
+  assert.deepEqual(quietRail([prompt, command, reply], { status: 'failed' }).map(i => i.kind),
+    ['message', 'work', 'message'])
+})
+
+test('activity reads as a short inventory of actual commands, other actions, and updates', () => {
+  const items = quietRail([
+    run('one', 'npm test'),
+    { ...run('two', 'npm run build'), state: 'failed' },
+    { ...activeStep, result: 'content' },
+    { kind: 'tool', id: 'edit', name: 'Edit', input: { file_path: 'src/view.js', old_string: 'a', new_string: 'b' } },
+    { kind: 'message', id: 'update', role: 'agent', text: 'Checking the logs.' },
+    { kind: 'reasoning', id: 'thought' },
+  ])
+  assert.deepEqual(activitySummary(items), {
+    label: '2 commands, 1 file change, 1 action, 1 update',
+    failures: 1,
+  })
+  assert.deepEqual(activitySummary([{ kind: 'reasoning', id: 'thought' }]), { label: 'Thinking', failures: 0 })
+  assert.deepEqual(activitySummary(quietRail([activeStep])), { label: '1 action', failures: 0 })
 })

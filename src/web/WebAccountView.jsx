@@ -6,7 +6,7 @@ import { kindLabel, platformLabel } from '../cloud.js'
 import '../devices.css'
 import '../panels.css'
 
-export default function WebAccountView({ onSignOut }) {
+export default function WebAccountView({ onSignOut, onOpenTeams }) {
   const { cloud, devices, thisDevice, devicesAnswered } = useConsole()
   const list = Array.isArray(devices) ? devices : []
   const me = list.find((device) => device.id === thisDevice) ?? cloud?.device ?? null
@@ -50,6 +50,8 @@ export default function WebAccountView({ onSignOut }) {
           </button>
         </div>
       </div>
+      <h2 className="pn-section">Teams</h2>
+      <button type="button" className="pn-btn" onClick={onOpenTeams}>Open Teams</button>
     </div>
   )
 }

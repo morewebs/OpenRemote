@@ -979,3 +979,15 @@ test('a move rides session.updated: the folder, the grants left behind, a fresh 
   chat = foldEvent(chat, event(13, { type: 'session.updated', session: session({ workspace: null }) }))
   assert.equal(chat.workspace, null)
 })
+
+test('a settled prompt remains known after an idle process dies, until a new turn begins', () => {
+  let chat = chatFromSession(session())
+  chat = foldEvents(chat, [
+    event(1, { type: 'message.added', message: { id: 'prompt', role: 'user', text: 'Check CI' } }),
+    event(2, { type: 'session.status_changed', status: 'idle' }),
+    event(3, { type: 'session.status_changed', status: 'failed' }),
+  ])
+  assert.equal(mergeSessionIntoChat(chat, session({ status: 'failed' })).lastIdlePromptId, 'prompt')
+  chat = foldEvents(chat, [event(4, { type: 'session.status_changed', status: 'starting' })])
+  assert.equal(chat.lastIdlePromptId, undefined)
+})

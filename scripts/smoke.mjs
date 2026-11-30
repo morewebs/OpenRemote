@@ -533,6 +533,16 @@ for (const view of ROUTED) {
   )
 }
 
+const teamsOpened = await evaluate(`(() => {
+  const button = [...document.querySelectorAll('.account-content button')].find((item) => item.textContent.trim() === 'Open Teams')
+  if (!button) return false
+  button.click()
+  return true
+})()`)
+const teamsReached = teamsOpened && await waitFor("location.hash === '#teams'", { timeout: 5000 })
+const teamsState = await paneState('.teams-panel')
+record('view "teams" draws with no boundary panel', teamsReached && drewOk(teamsState), teamsState?.heading || 'the Teams view did not render')
+
 // Machines lives in Cloud mode: the sidebar tile only routes once the mode has
 // switched, so the visit is the two clicks a person makes.
 const switched = await clickSidebar(`(x.textContent || '').trim() === 'Cloud'`)

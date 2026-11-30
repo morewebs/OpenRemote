@@ -2,7 +2,7 @@
 // The sidebar, New chat and the chat view are the desktop's own components;
 // only the state behind them is different, and it comes from the peer link.
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import Sidebar from '../Sidebar.jsx'
 import NewChat from '../NewChat.jsx'
 import ChatView from '../ChatView.jsx'
@@ -16,12 +16,14 @@ import LoadingStatus from './LoadingStatus.jsx'
 import WebTitleBar from './WebTitleBar.jsx'
 import WebMachinesView from './WebMachinesView.jsx'
 import WebAccountView from './WebAccountView.jsx'
+import TeamsView, { useTeams } from '../TeamsView.jsx'
+import { webTeamsRequest } from './teams-api.js'
 import WebSettingsView from './WebSettingsView.jsx'
 import './web-shell.css'
 
-const STATIC = new Set(['new', 'machines', 'account', 'settings'])
+const STATIC = new Set(['new', 'machines', 'account', 'settings', 'teams'])
 
-function Shell({ onSignOut }) {
+function Shell({ onSignOut, target }) {
   const {
     sessions,
     chats,
@@ -34,7 +36,11 @@ function Shell({ onSignOut }) {
     retryMachine,
     chatLoads,
     sessionsAnswered,
+    cloud,
   } = useConsole()
+  const requestTeams = useCallback((method, path, body, signal) =>
+    webTeamsRequest(target, method, path, body, signal), [target.api, target.issuer])
+  const directory = useTeams(requestTeams, cloud?.account?.id)
   const [view, setView] = useState('new')
   const [setupSeed, setSetupSeed] = useState(null)
   const [history, setHistory] = useState(['new'])
@@ -114,7 +120,9 @@ function Shell({ onSignOut }) {
             active={view === 'new' ? null : view}
             mode="cloud"
             web
-            onMode={() => {}}
+            offersTeams={directory.teams.length > 0}
+            teamsActive={view === 'teams' && directory.teams.length > 0}
+            onMode={(mode) => go(mode === 'teams' ? 'teams' : 'new')}
             onSelect={select}
             onSplit={null}
             onAddProject={null}
@@ -129,7 +137,7 @@ function Shell({ onSignOut }) {
           <div className="sb-backdrop" onClick={() => setSidebarOpen(false)} />
         )}
         <main className="main">
-          {!sessionsAnswered && <LoadingStatus>Connecting to your chats...</LoadingStatus>}
+          {!sessionsAnswered && view !== 'teams' && <LoadingStatus>Connecting to your chats...</LoadingStatus>}
           {view === 'new' && machineLoading && <LoadingStatus>Loading your computer's apps...</LoadingStatus>}
           {view === 'new' && !machineLoading && machineError && (
             <div className="web-loading-error"><p>{machineError}</p><button type="button" onClick={retryMachine}>Try again</button></div>
@@ -153,7 +161,8 @@ function Shell({ onSignOut }) {
               }}
             />
           )}
-          {view === 'account' && <WebAccountView onSignOut={onSignOut} />}
+          {view === 'account' && <WebAccountView onSignOut={onSignOut} onOpenTeams={() => go('teams')} />}
+          {view === 'teams' && <TeamsView key={cloud?.account?.id} directory={directory} email={cloud?.account?.email} signedIn />}
           {view === 'settings' && <WebSettingsView />}
           {!STATIC.has(view) &&
             (chats[view] && chatLoads[view] === 'ready' ? (
@@ -183,7 +192,7 @@ export default function WebShell({ machine, peer, tokens, target, onSignOut }) {
       onSignOut={onSignOut}
     >
       <KeyboardProvider>
-        <Shell onSignOut={onSignOut} />
+        <Shell onSignOut={onSignOut} target={target} />
       </KeyboardProvider>
     </WebConsoleProvider>
   )

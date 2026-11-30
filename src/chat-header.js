@@ -41,11 +41,12 @@ export function chatRights(chat, { access, web, cloudReady, canRename, canManage
   }
 }
 
-export function menuItems(rights, { copyable, accountDisconnected } = {}) {
+export function menuItems(rights, { copyable, cleanCopyable, accountDisconnected } = {}) {
   const groups = [
     [
       rights.rename && { id: 'rename', label: 'Rename' },
-      { id: 'copy', label: 'Copy as Markdown', disabled: !copyable },
+      cleanCopyable !== undefined && { id: 'copy-clean', label: 'Copy conversation', disabled: !cleanCopyable },
+      { id: 'copy', label: 'Copy with tool output', disabled: !copyable },
       { id: 'details', label: 'Details' },
       rights.account && { id: 'account', label: accountDisconnected ? 'Reconnect App account' : 'Manage App account' },
     ],
@@ -60,7 +61,9 @@ export function menuItems(rights, { copyable, accountDisconnected } = {}) {
 export function notices(chat, rights, { confirmation, error } = {}) {
   return [
     error && { kind: 'error', text: error },
-    chat.status === 'failed' && chat.lastError && { kind: 'failure', text: `This chat stopped with an error: ${chat.lastError}` },
+    chat.status === 'failed' && {
+      kind: 'failure', text: 'This chat stopped unexpectedly.', details: failureDetails(chat.lastError),
+    },
     rights.machine && { kind: 'machine', text: 'This device is not set up to run chats for your other devices.' },
     confirmation === 'sync' && rights.sync && {
       kind: 'sync', text: 'Copy this chat, tool output included, to your other devices?', action: 'Sync', cancel: 'Cancel',
@@ -69,4 +72,11 @@ export function notices(chat, rights, { confirmation, error } = {}) {
       kind: 'delete', text: 'Delete this chat on all your devices?', action: 'Delete everywhere', cancel: 'Keep chat',
     },
   ].filter(Boolean)
+}
+
+function failureDetails(reason) {
+  // The stopped process may leave color codes in its stderr. Keep the
+  // diagnostic words, not the terminal formatting.
+  return (reason ?? '').replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
+    .replace('; its last words: ', '\n').trim()
 }

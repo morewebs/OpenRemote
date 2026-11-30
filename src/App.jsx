@@ -12,6 +12,8 @@ import PluginsView from './PluginsView.jsx'
 import AutomationsView from './AutomationsView.jsx'
 import MachinesView from './MachinesView.jsx'
 import AccountView from './AccountView.jsx'
+import HarnessManagerModal from './HarnessManagerModal.jsx'
+import TeamsView, { useTeams } from './TeamsView.jsx'
 import MobileView from './MobileView.jsx'
 import MetricsView from './MetricsView.jsx'
 import BrowserPane, { BrowserPhoneView } from './BrowserPane.jsx'
@@ -19,7 +21,7 @@ import { onBrowserRequest, openedKey, shouldAutoOpen } from './browser-placement
 import { DEFAULT_PANE_WIDTH, MIN_PANE_WIDTH, clampPaneWidth, loadPaneWidth, savePaneWidth } from './pane-width.js'
 import FloatingBar from './FloatingBar.jsx'
 import { ConsoleProvider, useConsole } from './state/console.jsx'
-import { needsSignIn, sessionsForMode } from './cloud.js'
+import { needsSignIn, sessionsForMode, signedIn } from './cloud.js'
 import CloudNotices from './CloudNotices.jsx'
 import { hasTauri, isMobile } from './platform.js'
 import { connectionNotice } from './connection-notice.js'
@@ -80,7 +82,7 @@ const OB_KEY = 'openremote-onboarded'
 const STORE_KEY = 'openremote-view-state'
 const MODE_KEY = 'openremote-mode'
 const SPLIT_KEY = 'openremote-split-layout'
-const STATIC_VIEWS = ['new', 'plugins', 'automations', 'machines', 'settings', 'account', 'mobile', 'metrics']
+const STATIC_VIEWS = ['new', 'plugins', 'automations', 'machines', 'settings', 'account', 'mobile', 'metrics', 'teams']
 
 // The mode the user left the app in. Local unless they chose Cloud, so a
 // first launch never asks anyone to sign in. A phone runs no chats of its
@@ -156,6 +158,7 @@ const isChatView = (v) => !STATIC_VIEWS.includes(v) && !isPluginView(v)
 
 function Shell() {
   const {
+    api,
     sessions,
     chats,
     connection,
@@ -170,6 +173,10 @@ function Shell() {
     projects,
     thisDevice,
   } = useConsole()
+  const teamsAccount = signedIn(cloud) ? cloud.account?.id : null
+  const teamsRequest = useCallback((method, path, body, signal) =>
+    api.call(method, '/cloud/teams' + path, body, { signal }), [api])
+  const directory = useTeams(api?.ready ? teamsRequest : null, teamsAccount)
   // The sidebar's docked-vs-overlay shape is the viewport's, not a mount-time
   // guess: crossing 640px live swaps the layout (the alternative - reading
   // innerWidth once at mount - left the sidebar overlaid after narrowing).
@@ -244,6 +251,7 @@ function Shell() {
   // Local vs Cloud: Local is this computer's chats; Cloud is the synced
   // chats of every device, behind a moreweb sign-in the first time.
   const [mode, setMode] = useState(loadMode)
+  const [accountManager, setAccountManager] = useState(false)
   // The sidebar's + : opens New chat with the Add project flow engaged -
   // the same picker the home screen's own button opens.
   const [addProjectOpen, setAddProjectOpen] = useState(false)
@@ -369,7 +377,7 @@ function Shell() {
   // loses its record on the poll beat that drops it, so it leaves the
   // watched set here (its pane shows the fallback) and no stream keeps
   // asking the daemon for a session it no longer has.
-  const watchKey = [
+  const watchKey = view === 'teams' ? '' : [
     ...(isChatView(view) && chats[view] ? [view] : []),
     ...secondaryChatIds(layout, isChatView).filter((id) => chats[id]),
   ].join(',')
@@ -477,10 +485,20 @@ function Shell() {
   }
 
   const switchMode = (next) => {
+    if (next === 'teams') {
+      if (directory.teams.length) {
+        setBrowserOpen(false)
+        openInFocus('teams')
+      }
+      return
+    }
     keepMode(next)
     // With panes open the layout is the user's own; the primary view only
     // falls back when it belongs to the other mode (see `view` above).
-    if (paneCount(layout) === 1) navigate('new')
+    if (paneCount(layout) === 1 || view === 'teams') {
+      navigate('new')
+      if (isMobile) setSidebarOpen(false)
+    }
   }
 
   function goBack() {
@@ -1011,7 +1029,9 @@ function Shell() {
       stop?.()
     }
   }, [])
-  useShortcut('toggle-mode', () => switchMode(mode === 'local' ? 'cloud' : 'local'), desk)
+  useShortcut('toggle-mode', () => switchMode(
+    view === 'teams' ? 'local' : mode === 'local' ? 'cloud' : directory.teams.length ? 'teams' : 'local',
+  ), desk)
   useShortcut('split-right', () => splitWorkspace(layout.focus, 'row'), desk)
   useShortcut('split-down', () => splitWorkspace(layout.focus, 'col'), desk)
   // Ctrl+1..4: the panes in reading order, the way VS Code numbers its
@@ -1072,7 +1092,9 @@ function Shell() {
     // A plugin's view runs in this console, in Local and Cloud alike.
     <PluginView viewKey={view} />
   ) : view === 'account' ? (
-    <AccountView onOpenMachines={openMachines} />
+    <AccountView onOpenMachines={openMachines} onOpenTeams={() => openInFocus('teams')} onOpenAppAccounts={isMobile ? null : () => setAccountManager(true)} />
+  ) : view === 'teams' ? (
+    <TeamsView key={teamsAccount} directory={directory} email={cloud?.account?.email} signedIn={Boolean(teamsAccount)} onAccount={() => openInFocus('account')} />
   ) : view === 'mobile' ? (
     <MobileView onOpenChat={openSession} />
   ) : view === 'metrics' ? (
@@ -1228,6 +1250,8 @@ function Shell() {
       open={sidebarOpen}
       active={sidebarActive}
       mode={mode}
+      offersTeams={directory.teams.length > 0}
+      teamsActive={view === 'teams' && directory.teams.length > 0}
       cloudNoticeSlot={sidebarOpen && !isMobile ? setCloudNoticeTarget : undefined}
       onMode={switchMode}
       onSelect={(id) => (POPUP_VIEWS.includes(id) ? showPopup(id) : openInFocus(id))}
@@ -1335,13 +1359,13 @@ function Shell() {
                 </div>
               </div>
             )}
-            <CloudNotices reviewTarget={sidebarOpen && !isMobile ? cloudNoticeTarget : null} />
+            {view !== 'teams' && <CloudNotices reviewTarget={sidebarOpen && !isMobile ? cloudNoticeTarget : null} />}
             <div className="main-row">
               {workspaceNotice && <div className="workspace-notice" role="status">{workspaceNotice}<button type="button" aria-label="Dismiss layout notice" onClick={() => setWorkspaceNotice(null)}><X size={16} /></button></div>}
               {/* One frame for the main area, split or not: with a single
                   pane it is just the app's view (no header), and either way
                   it is where a dragged chat can land and split. */}
-              <SplitArea
+              {view === 'teams' ? primaryContent : <SplitArea
                 layout={layout}
                 setLayout={setLayout}
                 labelFor={paneLabel}
@@ -1357,12 +1381,12 @@ function Shell() {
                 // A saved "chat" pane comes back holding the chat on screen, so
                 // the header can also say whose pane it is while it is split.
                 currentChat={isChatView(view) ? view : null}
-              />
+              />}
               {/* The browser docked right: beside the chat, never instead
                   of it. The floating bar (on the homepage) and the sidebar
                   open and close it. */}
               {/* On the phone it is the whole screen instead, over the app. */}
-              {browserOpen && canBrowse && (isMobile ? (
+              {view !== 'teams' && browserOpen && canBrowse && (isMobile ? (
                 <BrowserPhoneView onClose={() => setBrowserOpen(false)} askToShow={browserAsk} />
               ) : (
                 <>
@@ -1499,6 +1523,7 @@ function Shell() {
               two, and the palette's "Changes in this chat" then reviewed a
               transcript the person was not looking at. */}
           {(chats[focusedChatId] ?? chat) && <ChangesModal chat={chats[focusedChatId] ?? chat} />}
+          {accountManager && <HarnessManagerModal onClose={() => setAccountManager(false)} />}
           {popup && (
             <ViewPopup
               label={{ settings: 'Settings', metrics: 'Metrics', mobile: 'Mobile' }[popup]}

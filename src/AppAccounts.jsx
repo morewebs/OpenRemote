@@ -52,6 +52,7 @@ export default function AppAccounts({ row, deviceId, apiFor, onSignIn, revision 
           <Plus size={15} weight="bold" />Add account
         </button>
       </div>
+      <p className="dv-apps-account-help">These sign-ins are for {row.name} on the selected computer. They’re separate from your OpenRemote login.</p>
       <ul className="dv-apps-account-list">
         <AccountRow label="Existing sign-in" status={row.defaultSignin} ready={row.ready} existing>
           {row.canSignIn && <button type="button" className="dv-act" onClick={() => onSignIn(null)}>Sign in</button>}

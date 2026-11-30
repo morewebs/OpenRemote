@@ -29,6 +29,7 @@ import {
   PuzzlePiece,
   Repeat,
   TrashSimple,
+  UsersThree,
   X,
 } from '@phosphor-icons/react'
 import PickerMenu from './PickerMenu.jsx'
@@ -139,6 +140,8 @@ export default function Sidebar({
   open,
   active,
   mode,
+  offersTeams = false,
+  teamsActive = false,
   web = false,
   onMode,
   onSelect,
@@ -1411,32 +1414,35 @@ export default function Sidebar({
     </div>
   )
 
+  const modes = [
+    ...(!isMobile && !web ? [['local', 'Local', House]] : []),
+    ['cloud', 'Cloud', Cloud],
+    ...(offersTeams ? [['teams', 'Teams', UsersThree]] : []),
+  ]
+  const selectedMode = teamsActive ? 'teams' : mode
+  const modeSwitch = modes.length > 1 && (
+    <div className="mode-switch" data-mode={selectedMode} role="group" aria-label="Connection mode"
+      style={{ '--mode-count': modes.length, '--mode-index': modes.findIndex(([id]) => id === selectedMode) }}>
+      <span className="mode-switch-thumb" aria-hidden="true" />
+      {modes.map(([id, label, Icon]) => (
+        <button type="button" key={id} className={selectedMode === id ? 'on' : ''} aria-pressed={selectedMode === id} onClick={() => onMode(id)}>
+          <Icon size={15} weight="duotone" aria-hidden="true" />{label}
+        </button>
+      ))}
+    </div>
+  )
+  if (teamsActive) return (
+    <aside className={`sidebar${open ? '' : ' collapsed'}`} inert={isMobile && !open}>
+      <div className="sb-actions">{modeSwitch}
+        <button type="button" className="side-tile on" aria-current="page" onClick={() => onMode('teams')}><UsersThree size={18} aria-hidden="true" />OpenRemote Teams</button>
+        <button type="button" className="side-tile" onClick={() => onSelect('account')}>Account</button>
+      </div>
+    </aside>
+  )
   return (
     <aside className={`sidebar${open ? '' : ' collapsed'}`} inert={isMobile && !open}>
       <div className="sb-actions">
-        {/* Local is this computer's chats; Cloud is the synced chats of
-            every device the user signed in on. A phone has only Cloud. */}
-        {!isMobile && !web && (
-        <div className="mode-switch" data-mode={mode} role="group" aria-label="Connection mode">
-          <span className="mode-switch-thumb" aria-hidden="true" />
-          <button
-            className={mode === 'local' ? 'on' : ''}
-            aria-pressed={mode === 'local'}
-            onClick={() => onMode('local')}
-          >
-            <House size={15} weight="duotone" />
-            Local
-          </button>
-          <button
-            className={mode === 'cloud' ? 'on' : ''}
-            aria-pressed={mode === 'cloud'}
-            onClick={() => onMode('cloud')}
-          >
-            <Cloud size={15} weight="duotone" />
-            Cloud
-          </button>
-        </div>
-        )}
+        {modeSwitch}
         {cloudNoticeSlot && <div className="cn-sidebar-slot" ref={cloudNoticeSlot} />}
         <button className="side-tile" onClick={() => onSelect('new')} title={hintNew('New chat')}>
           <Plus size={20} weight="bold" />

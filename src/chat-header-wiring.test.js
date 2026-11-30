@@ -23,6 +23,15 @@ test('the run controls use distinct calls and do not share the sending flag', ()
   assert.match(actions, /onClick=\{onSend\} disabled=\{!canSend\}/)
   assert.match(actions, /<ContextMenu anchor=\{anchor\} anchorSide="above" label="Run actions"/)
   assert.doesNotMatch(read('./ChatHeader.jsx'), /onInterrupt|onResume|End run/)
+  assert.match(actions, /onClick=\{onInterrupt\}\s+aria-label="Stop reply"/)
+})
+
+test('question options stay neutral and are actionable only while pending and reachable', () => {
+  const view = read('./ChatView.jsx')
+  assert.match(view, /item\.pending && item\.options\.length > 0/)
+  assert.match(view, /aria-labelledby=\{question \? questionId : undefined\}/)
+  assert.match(view, /className=\{!question && index === 0 \? 'primary' : undefined\}/)
+  assert.match(view, /disabled=\{busy \|\| !reachable\}\s+onClick=\{\(\) => onAnswer\(item\.id, option\.id\)\}/)
 })
 
 test('header actions reuse the existing menu, copy and details flows', () => {

@@ -49,3 +49,15 @@ test('notices keep failed operations visible next to the confirmation', () => {
   assert.equal(rows.at(-1).action, 'Delete everywhere')
   assert.deepEqual(notices({}, chatRights({}, { web: true }), { confirmation: 'delete' }), [])
 })
+
+test('a failed chat reports the stop without painting the terminal log across the header', () => {
+  const chat = { status: 'failed', lastError: 'harness process exited; its last words: \x1b[31mERROR\x1b[0m failed to refresh available models: request timed out' }
+  assert.deepEqual(notices(chat, {})[0], {
+    kind: 'failure',
+    text: 'This chat stopped unexpectedly.',
+    details: 'harness process exited\nERROR failed to refresh available models: request timed out',
+  })
+  assert.deepEqual(notices({ ...chat, lastError: null }, {})[0], {
+    kind: 'failure', text: 'This chat stopped unexpectedly.', details: '',
+  })
+})

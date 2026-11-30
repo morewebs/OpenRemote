@@ -140,7 +140,11 @@ export default function CloudStateRow({ one = 'computer' }) {
 
   return (
     <>
-      <div className="pn-row">
+      <div
+        className="pn-row"
+        data-cloud-confirming={confirmSignOut ? '' : undefined}
+        data-cloud-online={cloud?.state === 'online' && !confirmSignOut && !signingOut ? '' : undefined}
+      >
         <div>
           <div className="pn-name">{name}</div>
           <div className="pn-detail">{detail}</div>
@@ -164,7 +168,7 @@ export default function CloudStateRow({ one = 'computer' }) {
               <button type="button" className="pn-btn" onClick={() => setConfirmSignOut(false)}>
                 Cancel
               </button>
-              <button type="button" className="pn-btn" onClick={signOut} disabled={busy}>
+              <button type="button" className="pn-btn pn-btn--danger" onClick={signOut} disabled={busy}>
                 Sign out
               </button>
             </div>
@@ -183,6 +187,7 @@ export default function CloudStateRow({ one = 'computer' }) {
             type="button"
             className="pn-btn"
             onClick={start}
+            data-cloud-sign-in
             disabled={busy || connection.state !== 'connected'}
             // A disabled control with no reason reads as a broken app. The daemon
             // is the gate here, and the row's own line says so while it is.

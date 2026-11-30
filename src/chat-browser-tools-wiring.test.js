@@ -35,7 +35,7 @@ test('the dead full tool card is gone; approvals keep the browser facts', () => 
   assert.doesNotMatch(view, /if \(item\.kind === 'tool'\) \{/)
   assert.doesNotMatch(view, /isThePendingAsk/)
   assert.match(view, /const browser = !question && isBrowserTool\(item\.toolName\) \? browserTool\(item\.toolName, item\.input\) : null/)
-  assert.match(view, /\{keepBody && browser && <BrowserFacts facts=\{browser\} \/>\}/)
+  assert.match(view, /if \(!item\.pending && !question\) return null[\s\S]*?\{browser && <BrowserFacts facts=\{browser\} \/>\}/)
   assert.match(view, /!question && !command && !team && !browser && \(/)
   assert.match(view, /isBrowserTool\(item\.toolName\)\s*\? browserTool\(item\.toolName, item\.input\)\.label/)
 })

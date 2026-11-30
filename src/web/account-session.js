@@ -77,9 +77,17 @@ export function createAccountSession({
     try { return await work } finally { refreshing.delete(key) }
   }
 
-  async function request(target, path) {
+  async function request(target, path, { method = 'GET', body, signal } = {}) {
     let account = await tokens(target)
-    const send = () => fetch(`${target.api}${path}`, { headers: { Authorization: `Bearer ${account.access}` } })
+    const send = () => fetch(`${target.api}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${account.access}`,
+        ...(body == null ? {} : { 'Content-Type': 'application/json' }),
+      },
+      body: body == null ? undefined : JSON.stringify(body),
+      signal,
+    })
     let response = await send()
     if (response.status === 401) {
       account = await tokens(target, account.access)

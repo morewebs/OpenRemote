@@ -7,7 +7,7 @@
 // job is to establish that link and nothing else.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Desktop, Info, LockKey, UserCircle, WarningCircle } from '@phosphor-icons/react'
+import { Desktop, Info, LockKey, UserCircle, UsersThree, WarningCircle } from '@phosphor-icons/react'
 import { SplashMark } from '../Splash.jsx'
 import { openExternal } from '../platform.js'
 import { platformLabel } from '../cloud.js'
@@ -25,6 +25,8 @@ import { machineLine, machinesOf, pickRefusal } from './devices.js'
 import { browserDeviceName, loadPeer } from './peer.js'
 import LoadingStatus from './LoadingStatus.jsx'
 import { accountFetch } from './account-session.js'
+import TeamsView, { useTeams } from '../TeamsView.jsx'
+import { webTeamsRequest } from './teams-api.js'
 import { clearPending, clearTokens, loadPending, loadTokens, savePending, saveTokens } from './session.js'
 import './web-signin.css'
 
@@ -67,6 +69,9 @@ export default function SignInSurface({ onLinked }) {
   const [connecting, setConnecting] = useState(null)
   const started = useRef(false)
   const target = useRef(cloudTarget({ search: window.location.search, env: window.__OPENREMOTE_CLOUD__ }))
+  const requestTeams = useCallback((method, path, body, signal) =>
+    webTeamsRequest(target.current, method, path, body, signal), [])
+  const directory = useTeams(requestTeams, step === 'devices' ? account?.id : null)
   const redirect = redirectFor(window.location)
 
   const listMachines = useCallback(
@@ -176,8 +181,8 @@ export default function SignInSurface({ onLinked }) {
               name: browserDeviceName(),
             })
           } catch {
-            setProblem('This browser could not join your account as a device. Try signing in again.')
-            setStep('error')
+            setProblem('This browser could not join as a device. You can still open Teams.')
+            await listMachines(tokens, null)
             return
           }
         }
@@ -266,6 +271,9 @@ export default function SignInSurface({ onLinked }) {
           <button type="button" aria-current={view === 'account' ? 'page' : undefined} onClick={() => setView('account')}>
             <UserCircle size={18} aria-hidden="true" />Account
           </button>
+          {step === 'devices' && <button type="button" aria-current={view === 'teams' ? 'page' : undefined} onClick={() => setView('teams')}>
+            <UsersThree size={18} aria-hidden="true" />Teams
+          </button>}
         </nav>
         <button type="button" className="web-signin-link web-signin-site" onClick={() => openExternal('https://moreweb.space').catch(() => {})}>moreweb.space</button>
       </aside>
@@ -273,7 +281,9 @@ export default function SignInSurface({ onLinked }) {
       <div className="web-signin-content">
       <main className="web-signin-main">
         <section className="web-signin-panel" aria-live="polite" aria-labelledby="web-signin-heading">
-          {step === 'devices' && view === 'account' ? (
+          {step === 'devices' && view === 'teams' ? (
+            <TeamsView key={account?.id} directory={directory} email={account?.email} headingId="web-signin-heading" signedIn />
+          ) : step === 'devices' && view === 'account' ? (
             <div className="web-signin-account">
               <h1 id="web-signin-heading">Account</h1>
               <p>Manage your sign-in on this browser.</p>

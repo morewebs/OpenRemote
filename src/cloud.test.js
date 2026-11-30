@@ -154,17 +154,13 @@ test('an unanswered Cloud view is not a signed-out one', () => {
   }
 })
 
-test('the two surfaces that show the sign-in state use the one rule for it', () => {
-  // Wiring pin, source text: the rule above is only worth having if both
-  // surfaces ask it. A regression that goes back to `cloud?.state` in one of
-  // them would leave this suite green otherwise, because the rule's own tests
-  // would still pass.
+test('Account delegates sign-in status and actions to the shared row', () => {
   const row = readFileSync(new URL('./CloudStateRow.jsx', import.meta.url), 'utf8')
   const account = readFileSync(new URL('./AccountView.jsx', import.meta.url), 'utf8')
   assert.match(row, /cloudAnswered\(cloud\)/, 'the account row asks whether Cloud has answered')
   assert.match(row, /Checking the Cloud sign-in/, 'and says it is checking, not signed out')
-  assert.match(account, /cloudAnswered\(cloud\)/, 'the account view asks the same question')
-  assert.match(account, /'Checking'/, 'and shows the same waiting word')
+  assert.match(account, /<CloudStateRow one=\{one\} \/>/)
+  assert.doesNotMatch(account, /cloud\??\.account|Not signed in|Signed in/)
 })
 
 test('signing out reports its own failure instead of claiming success', () => {

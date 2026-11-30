@@ -44,7 +44,7 @@ test('pointing the console at another daemon clears the chat list, and the beat 
 
 test('a chat from the other mode does not survive a mode switch into the view', () => {
   const app = source('App.jsx')
-  assert.match(app, /import \{ needsSignIn, sessionsForMode \} from '\.\/cloud\.js'/, 'the mode rule is imported')
+  assert.match(app, /import \{ [^{}]*\bsessionsForMode\b[^{}]* \} from '\.\/cloud\.js'/, 'the mode rule is imported')
   const guard = app.slice(app.indexOf('const chatInMode'), app.indexOf('const view ='))
   assert.match(guard, /sessionsForMode\(sessions, mode, thisDevice\)\.some\(\(s\) => s\.id === id\)/)
   // And the resolution consults it for a stored chat.

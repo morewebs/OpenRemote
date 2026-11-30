@@ -1,8 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   ArrowUpRight,
+  ArrowRight,
+  FileText,
   Globe,
+  ListBullets,
+  Terminal,
+  ChatDots,
   CaretDown,
   CaretRight,
   PencilSimple,
@@ -13,7 +18,7 @@ import {
 import { useConsole } from './state/console.jsx'
 import { chatAccess, deviceName, signedIn } from './cloud.js'
 import { railItems } from './state/reducer.js'
-import { quietRail, railActivity, reasoningLabel, workIsLive, workLabel, workStep } from './quiet-rail.js'
+import { activitySummary, quietRail, railActivity, reasoningLabel, workIsLive, workLabel, workStep } from './quiet-rail.js'
 import { browserTool, isBrowserTool } from './browser-tools.js'
 import { harnessLabel } from './harness-names.js'
 import { findModel, modelDisplayName, prettyModelName } from './model-display.js'
@@ -213,6 +218,34 @@ function ChatWait({ label }) {
   )
 }
 
+function TraceToggle({ icon: Icon, open, onToggle, controls, children }) {
+  const Caret = open ? CaretDown : CaretRight
+  return (
+    <button type="button" className="cv-trace-toggle" aria-expanded={open} aria-controls={open ? controls : undefined}
+      onClick={onToggle}>
+      <Icon className="cv-trace-icon" size={15} aria-hidden="true" />
+      <span className="cv-trace-label">{children}</span>
+      <Caret className="cv-trace-caret" size={11} aria-hidden="true" />
+    </button>
+  )
+}
+
+function TurnActivity({ items, renderItem }) {
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  const { label, failures } = activitySummary(items)
+  return (
+    <div className="cv-node cv-turn-activity">
+      <TraceToggle icon={ListBullets} open={open} onToggle={() => setOpen(!open)} controls={id}>
+        <span className="cv-trace-title">Activity</span>
+        <span className="cv-trace-detail">{label}</span>
+        {failures > 0 && <span className="cv-trace-failed">{failures} failed</span>}
+      </TraceToggle>
+      {open && <div className="cv-turn-steps" id={id}>{items.map(renderItem)}</div>}
+    </div>
+  )
+}
+
 /// Nearby tool calls share a row so they don't bury the conversation.
 /// Opened, each step is its name and
 /// a hint, a browser or team tool's facts in words, and what it answered
@@ -222,21 +255,27 @@ function ChatWait({ label }) {
 function WorkCluster({ items, active, chat }) {
   const { sessions } = useConsole()
   const [open, setOpen] = useState(false)
-  const files = items.filter(item => item.kind === 'tool').flatMap(item => fileChangeCards(item).map(file => ({ file, item })))
-  const ordinary = items.filter(item => item.kind !== 'tool' || fileChangeCards(item).length === 0)
-  const live = workIsLive(ordinary, active)
-  const tools = ordinary.filter((item) => item.kind === 'tool')
+  const id = useId()
+  const files = []
+  const tools = []
+  for (const item of items) {
+    const changes = fileChangeCards(item)
+    if (!changes.length) tools.push(item)
+    else for (const file of changes) files.push({ file, item })
+  }
+  const live = workIsLive(tools, active)
+  const failures = tools.filter(item => item.state === 'failed').length
   return (
-    <div className={`cv-node cv-work${active ? ' cv-work--active' : ''}`}>
-      {ordinary.length > 0 && <button type="button" className="cv-reasoning-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+    <div className="cv-node cv-work">
+      {tools.length > 0 && <TraceToggle icon={Terminal} open={open} onToggle={() => setOpen(!open)} controls={id}>
         <span className={live ? 'cv-activity-step pv' : undefined}>
-          {workLabel(ordinary, live)}
+          {workLabel(tools, live)}
           {live && <ActivityFold />}
         </span>
-      </button>}
-      {files.map(({ file, item }, i) => <FileChangeCard key={`${item.id}-${i}`} file={file} result={item.result} />)}
+        {failures > 0 && <span className="cv-trace-failed">{failures} failed</span>}
+      </TraceToggle>}
       {open && tools.length > 0 && (
-        <ul className="cv-work-list">
+        <ul className="cv-work-list" id={id}>
           {tools.map((item) => {
             const step = workStep(item)
             // A team tool reads as "Started a Codex worker" with its brief.
@@ -245,12 +284,14 @@ function WorkCluster({ items, active, chat }) {
               : null
             return (
               <li key={item.id}>
-                {/* A browser or team step reads in words; its MCP name
-                    stays on hover. */}
-                <span className="cv-work-name" title={step.browser || team ? item.name : undefined}>
-                  {team ? team.label : step.label}
-                </span>
-                {step.hint && !team && <span className="cv-work-hint pv" title={step.hint}>{step.hint}</span>}
+                <div className="cv-work-line">
+                  {/* A browser or team step reads in words; its MCP name stays on hover. */}
+                  <span className="cv-work-name" title={step.browser || team ? item.name : undefined}>
+                    {team ? team.label : step.label}
+                  </span>
+                  {step.hint && !team && <span className="cv-work-hint pv" title={step.hint}>{step.hint}</span>}
+                  {item.state === 'failed' && <span className="cv-trace-failed">Failed</span>}
+                </div>
                 {(step.browser || team || step.out) && (
                   <div className="cv-work-body">
                     {step.browser && <BrowserFacts facts={step.browser} />}
@@ -266,21 +307,27 @@ function WorkCluster({ items, active, chat }) {
           })}
         </ul>
       )}
+      {files.length > 0 && (
+        <section className="cv-file-list" aria-label="File changes">
+          <header><FileText size={15} aria-hidden="true" /> File changes <span>{files.length}</span></header>
+          {files.map(({ file, item }, i) => <FileChangeCard key={`${item.id}-${i}`} file={file} result={item.result} />)}
+        </section>
+      )}
     </div>
   )
 }
 
 function ReasoningBlock({ item, live, tokens }) {
   const [open, setOpen] = useState(false)
+  const id = useId()
   const label = reasoningLabel({ live, tokens, durationMs: item.durationMs })
   return (
     <div className="cv-node cv-reasoning">
-      <button type="button" className="cv-thought-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+      <TraceToggle icon={ChatDots} open={open} onToggle={() => setOpen(!open)} controls={id}>
         {label}
-        {open ? <CaretDown size={11} aria-hidden="true" /> : <CaretRight size={11} aria-hidden="true" />}
-      </button>
+      </TraceToggle>
       {open && (
-        <MarkdownBody text={item.text} live={live} className={`cv-reasoning-body pv${live ? ' live' : ''}`} />
+        <div id={id}><MarkdownBody text={item.text} live={live} className={`cv-reasoning-body pv${live ? ' live' : ''}`} /></div>
       )}
     </div>
   )
@@ -455,23 +502,11 @@ function TextIo({ label, raw }) {
   )
 }
 
-/// A decision, as its own card: the question is the content, the pending
-/// state wears the brand amber, and the affirmative is the one amber
-/// action. On answer the amber drains back to a settled card and the
-/// buttons fade out over 0.3s - only for a decision this view watched
-/// pending, never for history reopened already answered.
-function DecisionCard({ item, onAnswer, chatId }) {
+/// Questions offer peers, not a recommended answer. Approvals keep their
+/// own action order and vocabulary.
+function DecisionCard({ item, onAnswer, chatId, busy, reachable }) {
   const { sessions } = useConsole()
-  const [leaving, setLeaving] = useState(false)
-  const wasPending = useRef(item.pending)
-  useEffect(() => {
-    const was = wasPending.current
-    wasPending.current = item.pending
-    if (!was || item.pending) return
-    setLeaving(true)
-    const timer = setTimeout(() => setLeaving(false), 300)
-    return () => clearTimeout(timer)
-  }, [item.pending])
+  const questionId = useId()
   // The question the harness actually asked, where it asked one in a
   // structured form (claude's AskUserQuestion); an approval carries its
   // content as a terminal tile instead - the command it wants to run,
@@ -490,16 +525,13 @@ function DecisionCard({ item, onAnswer, chatId }) {
   // A browser action asks in words too: what it acts on, where, and what
   // it types or runs.
   const browser = !question && isBrowserTool(item.toolName) ? browserTool(item.toolName, item.input) : null
-  // An approval's input rides its tool card once the answer settles it -
-  // the run card is the one full record, so the settled card keeps the
-  // answer line alone (never the same command twice). The 0.3s fade
-  // holds the tile through the settle; a question card always keeps its
-  // body - nothing else carries the question.
-  const keepBody = item.pending || leaving || Boolean(question)
+  // A settled approval's command belongs to its run. A settled question
+  // keeps its prompt so the answer still has context.
+  if (!item.pending && !question) return null
   return (
-    <div className={`cv-decision${item.pending ? ' pending' : ''}`}>
-      {question && <p className="cv-decision-ask pv">{question}</p>}
-      {keepBody && command && (
+    <div className={`cv-decision${question ? ' is-question' : ''}`}>
+      {question && <p className="cv-decision-ask pv" id={questionId}>{question}</p>}
+      {command && (
         <div className="cv-cmd pv">
           {command.description && (
             <span className="cv-cmd-desc">{command.description}</span>
@@ -507,9 +539,9 @@ function DecisionCard({ item, onAnswer, chatId }) {
           <code className="cv-cmd-text">{command.command}</code>
         </div>
       )}
-      {keepBody && team && <TeamFacts facts={team} />}
-      {keepBody && browser && <BrowserFacts facts={browser} />}
-      {keepBody && item.input && !question && !command && !team && !browser && (
+      {team && <TeamFacts facts={team} />}
+      {browser && <BrowserFacts facts={browser} />}
+      {item.input && !question && !command && !team && !browser && (
         <div className="cv-decision-io pv">
           <span className="cv-io-label">In</span>
           <code>{typeof item.input === 'string' ? item.input : JSON.stringify(item.input, null, 2)}</code>
@@ -520,18 +552,20 @@ function DecisionCard({ item, onAnswer, chatId }) {
           No choices were offered - stop the session to end this turn.
         </p>
       )}
-      {(item.pending || leaving) && item.options.length > 0 && (
-        <div className={`cv-tool-actions${leaving && !item.pending ? ' leaving' : ''}`}>
+      {item.pending && item.options.length > 0 && (
+        <div className="cv-tool-actions" role="group" aria-labelledby={question ? questionId : undefined}
+          aria-label={question ? undefined : 'Approval options'}>
           {item.options.map((option, index) => (
             <button
               key={option.id}
               type="button"
-              className={index === 0 ? 'primary' : ''}
+              className={!question && index === 0 ? 'primary' : undefined}
+              disabled={busy || !reachable}
               onClick={() => onAnswer(item.id, option.id)}
             >
               {/* a question's options are the user's content; an
                   approval's words are the harness's, and stay readable */}
-              {question ? <span className="pv">{option.label}</span> : option.label}
+              {question ? <><span className="pv">{option.label}</span><ArrowRight size={14} aria-hidden="true" /></> : option.label}
             </button>
           ))}
         </div>
@@ -639,11 +673,10 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
   const [appAttempt, setAppAttempt] = useState(0)
   const [customDraft, setCustomDraft] = useState('')
   const scrollRef = useRef(null)
-  const composerRef = useRef(null)
   const composerBoxRef = useRef(null)
   const inputRef = useRef(null)
   const rail = railItems(chat)
-  const quiet = quietRail(rail)
+  const quiet = quietRail(rail, chat)
   const activity = railActivity(quiet, chat.status, { reachable })
   // A worker's first message is the brief its lead gave it.
   const firstBrief = chat.parent
@@ -822,8 +855,8 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
     onPlugins: onOpenPlugins,
   })
 
-  const copyConversation = async () => {
-    const copy = chatMarkdown(chat, { harnesses: capabilities?.harnesses })
+  const copyConversation = async ({ conversationOnly = false } = {}) => {
+    const copy = chatMarkdown(chat, { harnesses: capabilities?.harnesses, conversationOnly })
     if (!copy) throw new Error('Nothing to copy in this chat.')
     if (!navigator.clipboard?.writeText) throw new Error('Could not copy: this window has no clipboard.')
     await navigator.clipboard.writeText(copy.text)
@@ -1074,19 +1107,19 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
     if (el) el.scrollTop = el.scrollHeight
   }, [rail.length, chat.status])
 
-  // the composer floats over the transcript; its height varies as the
-  // textarea grows. Publish it as --cv-clear so the thread's bottom padding
-  // always keeps the last message above the box, never under it.
+  // Keep the latest message in view when the footer or keyboard takes
+  // space, but don't pull someone away from history they scrolled to.
   useEffect(() => {
-    const composer = composerRef.current
-    if (!composer) return
-    const set = () => {
-      const root = composer.parentElement
-      if (root) root.style.setProperty('--cv-clear', `${Math.ceil(composer.offsetHeight)}px`)
-    }
-    set()
-    const ro = new ResizeObserver(set)
-    ro.observe(composer)
+    const el = scrollRef.current
+    if (!el) return
+    let previousHeight = el.clientHeight
+    const ro = new ResizeObserver(() => {
+      if (el.clientHeight < previousHeight && el.scrollHeight - el.scrollTop - previousHeight <= 32) {
+        el.scrollTop = el.scrollHeight
+      }
+      previousHeight = el.clientHeight
+    })
+    ro.observe(el)
     return () => ro.disconnect()
   }, [])
 
@@ -1293,6 +1326,123 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
   const hintEffort = useHint('pick-effort')
   const hintPermission = useHint('pick-permission')
 
+  const renderRailItem = (item) => {
+    if (item.kind === 'activity') {
+      return <TurnActivity key={item.id} items={item.items} renderItem={renderRailItem} />
+    }
+    if (item.kind === 'work') {
+      return <WorkCluster key={item.id} items={item.items} active={activity?.workId === item.id} chat={chat} />
+    }
+    if (item.kind === 'reasoning' || item.kind === 'reasoning-stream') {
+      // A turn can report usage for more than one thought block.
+      // Show its reported total only on the current live row.
+      return (
+        <ReasoningBlock key={item.id} item={item} live={activity?.reasoningId === item.id}
+          tokens={item.turn != null ? chat.thinkingTurns?.[item.turn] : null} />
+      )
+    }
+    if (item.kind === 'stream') {
+      // The live reply - markdown as it arrives, with a breathing
+      // caret riding the end. The settled message.added replaces
+      // this item whole, so a beat the throttle holds back never
+      // loses text: the settle carries the complete reply.
+      return (
+        <MarkdownBody
+          key={item.id}
+          text={item.text}
+          live
+          className="cv-node cv-agent pv"
+          tail='<span class="cv-caret" aria-hidden="true"></span>'
+        />
+      )
+    }
+    if (item.kind === 'message') {
+      if (item.role === 'user') {
+        // Another agent's word (a lead's brief, a worker's report)
+        // says whose it is; the chat's first such message, when this
+        // chat is a worker, says who started it. Its words are
+        // markdown, like any agent's.
+        if (item.origin) {
+          const started = !item.origin.report && item.id === firstBrief
+          return (
+            <div key={item.id} className="cv-user cv-user--agent">
+              <OriginChip origin={item.origin} chatId={chat.id} started={started} />
+              {item.text && <MarkdownBody text={item.text} className="cv-agent cv-origin-body pv" />}
+              <ChatImages images={item.images} chat={chat} label="Picture from another agent" />
+            </div>
+          )
+        }
+        // The words, then the pictures sent with them.
+        if (item.images?.length) {
+          return (
+            <div key={item.id} className="cv-user">
+              {item.text && <div className="pv">{item.text}</div>}
+              <ChatImages images={item.images} chat={chat} label="Attached picture" />
+            </div>
+          )
+        }
+        return <div key={item.id} className="cv-user pv">{item.text}</div>
+      }
+      if (item.role === 'note') return <p key={item.id} className="cv-node cv-note pv">{item.text}</p>
+      // Agent messages are markdown - the harness's own output
+      // shape - rendered through the escape-first mini renderer,
+      // parsed once per message (MarkdownBody's cache). A dev
+      // server it names on a chat running here gets its "Open
+      // beside chat" chip.
+      if (BESIDE && !elsewhere && devServersIn(item.text).length) {
+        return (
+          <div key={item.id} className="cv-node cv-agent-wrap">
+            <MarkdownBody text={item.text} className="cv-agent pv" />
+            <DevServerChips text={item.text} chatId={chat.id} />
+          </div>
+        )
+      }
+      return <MarkdownBody key={item.id} text={item.text} className="cv-node cv-agent pv" />
+    }
+    // decision: approval or question, options in the harness's words.
+    // A settled approval whose own run rides the rail hides -
+    // the run's step in the work row is the one full record; the
+    // answered card would only repeat the command. Questions
+    // always keep theirs - nothing else carries the Q&A - and a
+    // settled approval with no run (an ask that never became
+    // one) keeps its answer line.
+    const isQuestion =
+      item.input && typeof item.input === 'object' && Array.isArray(item.input.questions)
+    if (
+      !item.pending &&
+      !isQuestion &&
+      item.toolName &&
+      toolCalls.has(`${item.toolName}|${JSON.stringify(item.input)}`)
+    ) {
+      return null
+    }
+    return (
+      <section key={item.id} className={`cv-node cv-input-panel${item.pending ? ' is-pending' : ''}`}>
+        <div className="cv-tool-line">
+          {item.pending && <span className="cv-tool-state" role="status">{isQuestion ? 'Needs your input' : 'Needs approval'}</span>}
+          <span
+            className="cv-tool-name"
+            title={isTeamTool(item.toolName) || isBrowserTool(item.toolName) ? item.toolName : undefined}
+          >
+            {isQuestion ? (item.pending ? null : 'Question') : isTeamTool(item.toolName)
+              ? teamTool(item.toolName, item.input, { ask: true, sessions, chatId: chat.id }).label
+              : isBrowserTool(item.toolName)
+                ? browserTool(item.toolName, item.input).label
+                : item.toolName ?? 'Decision'}
+          </span>
+          {!item.pending && <span className="cv-tool-state">
+            {isQuestion ? (
+              <>Answered: <span className="pv">{decisionAnswer(item)}</span></>
+            ) : (
+              `Answered: ${decisionAnswer(item)}`
+            )}
+          </span>}
+        </div>
+        <DecisionCard item={item} onAnswer={answer} chatId={chat.id} busy={busy} reachable={reachable} />
+      </section>
+    )
+  }
+
   return (
     <div className="chatview">
       <ChatHeader
@@ -1308,6 +1458,7 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
         onRename={onRename}
         onDetails={() => setSlashDialog('status')}
         onCopy={() => headerControl(copyConversation)}
+        onCopyClean={() => headerControl(() => copyConversation({ conversationOnly: true }))}
         onAccount={!isMobile && !web ? () => setManagingHarnesses(chat.harness) : null}
         accountDisconnected={boundAccount?.status === 'disconnected'}
         onSync={() => headerControl(() => syncChat(chat.id))}
@@ -1320,125 +1471,12 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
       <div className="cv-scroll" ref={scrollRef}>
         <div className="cv-thread">
           {rail.length === 0 && !activity?.label && <p className="cv-node cv-note">The transcript will appear here.</p>}
-          {quiet.map((item) => {
-            if (item.kind === 'work') {
-              return <WorkCluster key={item.id} items={item.items} active={activity?.workId === item.id} chat={chat} />
-            }
-            if (item.kind === 'reasoning' || item.kind === 'reasoning-stream') {
-              // A turn can report usage for more than one thought block.
-              // Show its reported total only on the current live row.
-              return (
-                <ReasoningBlock key={item.id} item={item} live={activity?.reasoningId === item.id}
-                  tokens={item.turn != null ? chat.thinkingTurns?.[item.turn] : null} />
-              )
-            }
-            if (item.kind === 'stream') {
-              // The live reply - markdown as it arrives, with a breathing
-              // caret riding the end. The settled message.added replaces
-              // this item whole, so a beat the throttle holds back never
-              // loses text: the settle carries the complete reply.
-              return (
-                <MarkdownBody
-                  key={item.id}
-                  text={item.text}
-                  live
-                  className="cv-node cv-agent pv"
-                  tail='<span class="cv-caret" aria-hidden="true"></span>'
-                />
-              )
-            }
-            if (item.kind === 'message') {
-              if (item.role === 'user') {
-                // Another agent's word (a lead's brief, a worker's report)
-                // says whose it is; the chat's first such message, when this
-                // chat is a worker, says who started it. Its words are
-                // markdown, like any agent's.
-                if (item.origin) {
-                  const started = !item.origin.report && item.id === firstBrief
-                  return (
-                    <div key={item.id} className="cv-user cv-user--agent">
-                      <OriginChip origin={item.origin} chatId={chat.id} started={started} />
-                      {item.text && <MarkdownBody text={item.text} className="cv-agent cv-origin-body pv" />}
-                      <ChatImages images={item.images} chat={chat} label="Picture from another agent" />
-                    </div>
-                  )
-                }
-                // The words, then the pictures sent with them.
-                if (item.images?.length) {
-                  return (
-                    <div key={item.id} className="cv-user">
-                      {item.text && <div className="pv">{item.text}</div>}
-                      <ChatImages images={item.images} chat={chat} label="Attached picture" />
-                    </div>
-                  )
-                }
-                return <div key={item.id} className="cv-user pv">{item.text}</div>
-              }
-              if (item.role === 'note') return <p key={item.id} className="cv-node cv-note pv">{item.text}</p>
-              // Agent messages are markdown - the harness's own output
-              // shape - rendered through the escape-first mini renderer,
-              // parsed once per message (MarkdownBody's cache). A dev
-              // server it names on a chat running here gets its "Open
-              // beside chat" chip.
-              if (BESIDE && !elsewhere && devServersIn(item.text).length) {
-                return (
-                  <div key={item.id} className="cv-node cv-agent-wrap">
-                    <MarkdownBody text={item.text} className="cv-agent pv" />
-                    <DevServerChips text={item.text} chatId={chat.id} />
-                  </div>
-                )
-              }
-              return <MarkdownBody key={item.id} text={item.text} className="cv-node cv-agent pv" />
-            }
-            // decision: approval or question, options in the harness's words.
-            // A settled approval whose own run rides the rail hides -
-            // the run's step in the work row is the one full record; the
-            // answered card would only repeat the command. Questions
-            // always keep theirs - nothing else carries the Q&A - and a
-            // settled approval with no run (an ask that never became
-            // one) keeps its answer line.
-            const isQuestion =
-              item.input && typeof item.input === 'object' && Array.isArray(item.input.questions)
-            if (
-              !item.pending &&
-              !isQuestion &&
-              item.toolName &&
-              toolCalls.has(`${item.toolName}|${JSON.stringify(item.input)}`)
-            ) {
-              return null
-            }
-            return (
-              <div key={item.id} className={`cv-node cv-node--${item.pending ? 'pending' : 'done'}`}>
-                <div className="cv-tool-line">
-                  <span
-                    className="cv-tool-name"
-                    title={isTeamTool(item.toolName) || isBrowserTool(item.toolName) ? item.toolName : undefined}
-                  >
-                    {isTeamTool(item.toolName)
-                      ? teamTool(item.toolName, item.input, { ask: true, sessions, chatId: chat.id }).label
-                      : isBrowserTool(item.toolName)
-                        ? browserTool(item.toolName, item.input).label
-                        : item.toolName ?? 'Decision'}
-                  </span>
-                  <span className="cv-tool-state">
-                    {item.pending ? (
-                      'Needs a decision'
-                    ) : isQuestion ? (
-                      <>Answered: <span className="pv">{decisionAnswer(item)}</span></>
-                    ) : (
-                      `Answered: ${decisionAnswer(item)}`
-                    )}
-                  </span>
-                </div>
-                <DecisionCard item={item} onAnswer={answer} chatId={chat.id} />
-              </div>
-            )
-          })}
+          {quiet.map(renderRailItem)}
           {activity?.label && <ChatWait key={activity.waitKey} label={activity.label} />}
         </div>
       </div>
 
-      <div className="cv-composer" ref={composerRef}>
+      <div className="cv-composer">
         {/* On the phone the browser never opens by itself: the chat says
             the agent is in it, and a tap opens the browser. */}
         {isMobile && isBrowsing(chat) && (
@@ -1516,6 +1554,7 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
           <AttachmentChips composerKey={composerKey} takesImages={takesImages} app={harnessText ?? 'This app'} />
           <textarea
             ref={inputRef}
+            aria-label="Message"
             value={text}
             onFocus={() => {
               claimText()

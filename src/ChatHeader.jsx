@@ -12,7 +12,7 @@ import { chatTitle } from './shape.js'
 import './chathead.css'
 
 const MENU_ICONS = {
-  rename: PencilSimple, copy: Copy, details: Info, account: UserCircle,
+  rename: PencilSimple, copy: Copy, 'copy-clean': Copy, details: Info, account: UserCircle,
   sync: CloudArrowUp, delete: Trash,
 }
 
@@ -32,7 +32,7 @@ function MetaItem({ item, privacy }) {
 
 export default function ChatHeader({
   chat, app, device, gitPlace, access, web, cloudReady, accountDisconnected,
-  onRename, onDetails, onCopy, onAccount,
+  onRename, onDetails, onCopy, onCopyClean, onAccount,
   onSync, onDelete, onMakeMachine, error, onClearError,
 }) {
   const privacy = usePrivacyMode()
@@ -48,7 +48,7 @@ export default function ChatHeader({
     setConfirmation(kind)
   }
   const actions = {
-    rename: onRename, copy: onCopy, details: onDetails, account: onAccount,
+    rename: onRename, copy: onCopy, 'copy-clean': onCopyClean, details: onDetails, account: onAccount,
     sync: () => ask('sync'), delete: () => ask('delete'),
   }
   const noticeActions = { machine: onMakeMachine, sync: onSync, delete: onDelete }
@@ -86,10 +86,16 @@ export default function ChatHeader({
           <DotsThree size={20} weight="bold" aria-hidden="true" />
         </button>
       </div>
-      {notices(chat, rights, { confirmation, error }).map(({ kind, text, action, cancel }) => (
+      {notices(chat, rights, { confirmation, error }).map(({ kind, text, details, action, cancel }) => (
         <div key={kind} className={`ch-notice ch-notice--${kind}`}>
-          <span className={kind === 'error' || kind === 'failure' ? 'pv' : undefined}
-            role={kind === 'error' ? 'alert' : action ? 'status' : undefined}>{text}</span>
+          <span className={kind === 'error' ? 'pv' : undefined}
+            role={kind === 'error' ? 'alert' : action || kind === 'failure' ? 'status' : undefined}>{text}</span>
+          {details && (
+            <details className="ch-failure-details">
+              <summary>Error details</summary>
+              <pre className="pv">{details}</pre>
+            </details>
+          )}
           {kind === 'machine' ? (
             <button type="button" className="ch-action" disabled={Boolean(pendingNotice)} onClick={() => runNotice(kind)}>
               <span>Let <span className="pv">{device}</span> run chats</span>
@@ -105,7 +111,11 @@ export default function ChatHeader({
       ))}
       {anchor && (
         <ContextMenu anchor={anchor} label="Chat actions" compact={!isMobile} onClose={() => setAnchor(null)}
-          items={menuItems(rights, { copyable: canCopyChat(chat), accountDisconnected }).map((item) => {
+          items={menuItems(rights, {
+            copyable: canCopyChat(chat),
+            cleanCopyable: canCopyChat(chat, { conversationOnly: true }),
+            accountDisconnected,
+          }).map((item) => {
             if (item.divider) return item
             const Icon = MENU_ICONS[item.id]
             return { ...item, icon: <Icon size={14} aria-hidden="true" />, onSelect: actions[item.id] }

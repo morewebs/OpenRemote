@@ -1,0 +1,296 @@
+.account-panel {
+  container: account / inline-size;
+  align-items: stretch;
+  color: var(--text-1);
+}
+
+.account-content {
+  align-self: center;
+  width: min(100%, 740px);
+}
+
+.account-header {
+  margin-bottom: 30px;
+}
+
+.account-header h1 {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  line-height: 1.16;
+}
+
+.account-header p {
+  margin: 9px 0 0;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.account-cloud {
+  padding: 23px 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-side);
+}
+
+.account-cloud-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.account-link, .account-link-copy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.account-link {
+  justify-content: space-between;
+  margin-top: 18px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.account-link + .account-link { margin-top: 0; }
+.account-link-copy > svg { color: var(--accent); flex-shrink: 0; }
+.account-link-copy p { margin: 3px 0 0; color: var(--text-2); font-size: 13px; line-height: 1.45; }
+.account-link button { min-height: 44px; flex-shrink: 0; }
+
+.account-cloud-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+
+.account-content h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.account-cloud .pn-row {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.account-cloud .pn-row + .pn-row {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.account-cloud .pn-name {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.account-cloud .pn-detail {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  max-width: 58ch;
+  margin-top: 6px;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.account-cloud [data-cloud-online] .pn-detail::before {
+  content: '';
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--green);
+}
+
+/* Move the confirmation away from the original control, so a double
+   click cannot land on the destructive answer. */
+.account-cloud .pn-row[data-cloud-confirming] {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.account-cloud .pn-actions {
+  flex-wrap: wrap;
+}
+
+.account-cloud .pn-btn,
+.account-machines {
+  height: auto;
+  min-height: 36px;
+  padding: 7px 12px;
+  border-radius: 7px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.account-cloud [data-cloud-sign-in] {
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--text-1);
+}
+
+.account-cloud [data-cloud-sign-in]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.account-cloud .pn-btn:disabled {
+  cursor: default;
+}
+
+.account-cloud .pn-sign-in-link,
+.account-cloud .pn-error {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.account-devices {
+  margin-top: 32px;
+}
+
+.account-devices h2 {
+  margin-bottom: 10px;
+}
+
+.account-device-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 17px 0;
+  border-top: 1px solid var(--line);
+}
+
+.account-device-row:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.account-device-icon {
+  align-self: start;
+  margin-top: 2px;
+  color: var(--text-2);
+}
+
+.account-device-row h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.account-device-name,
+.account-device-meta {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+ul.account-device-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.account-device-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 18px;
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.account-device-stats div {
+  display: flex;
+  gap: 5px;
+}
+
+.account-device-stats dt {
+  color: var(--text-2);
+  text-transform: lowercase;
+}
+
+.account-device-stats dd {
+  order: -1;
+  margin: 0;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.account-machines {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-1);
+  font-weight: 500;
+}
+
+.account-machines:hover {
+  background: var(--bg-hover);
+}
+
+.account-content button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+@container account (width <= 440px) {
+  .account-link { flex-wrap: wrap; }
+  .account-link button { margin-left: 30px; }
+  .account-header {
+    margin-bottom: 22px;
+  }
+
+  .account-header h1 {
+    font-size: 27px;
+  }
+
+  .account-cloud {
+    padding: 17px 16px;
+  }
+
+  .account-cloud .pn-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .account-cloud .pn-btn {
+    align-self: flex-start;
+    min-height: 44px;
+  }
+
+  .account-device-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 5px;
+  }
+
+  .account-machines {
+    grid-column: 2;
+    margin-left: -12px;
+    min-height: 44px;
+  }
+}

@@ -1,9 +1,10 @@
-// The chat shows the conversation. Thinking gets a quiet row of its own;
-// consecutive tools share a single row. Pending decisions stay, because
-// the person has to answer them.
+// Keep the conversation readable without dropping the record of the work.
+// Live updates and decisions stay in place. Completed background work can
+// be opened without making the next reply harder to find.
 
 import { browserTool, foldsResult, isBrowserTool } from './browser-tools.js'
 import { commandSummary, isCommandRun, shellInner } from './command-card.js'
+import { isFileChangeTool } from './file-change-card.js'
 import { repairMojibake } from './text-repair.js'
 import { canonical } from './status-words.js'
 
@@ -20,9 +21,48 @@ export function toolLabel(tool) {
   return browserTool(tool.name, tool.input).label
 }
 
-/// Consecutive tools become one work row. A thought, message or decision
-/// keeps its place in the conversation.
-export function quietRail(items) {
+/// Project the transcript for reading without changing the stored items.
+/// A prompt, decision, note, or attachment always keeps its own place.
+export function quietRail(items, { status, lastIdlePromptId } = {}) {
+  if (status == null) return groupTools(items)
+  const out = []
+  let segment = []
+  let canFold = false
+  const lastPrompt = items.findLastIndex((item) => item.kind === 'message' && item.role === 'user')
+  const state = canonical(status)
+  const settled = state === 'idle' || (
+    (state === 'failed' || state === 'stopped') && lastIdlePromptId != null && items[lastPrompt]?.id === lastIdlePromptId
+  )
+  const flush = () => {
+    const lastWork = segment.findLastIndex((item) => item.kind === 'tool' || item.kind === 'reasoning')
+    // A reply after the work is the only safe boundary in older logs. If
+    // text is followed by unfinished activity, leave the whole sequence visible.
+    const hasText = segment.some((item) => item.kind === 'message')
+    if (canFold && lastWork !== -1 && (!hasText || lastWork < segment.length - 1)) {
+      const work = segment.slice(0, lastWork + 1)
+      out.push({ kind: 'activity', id: `activity-${work[0].id}`, items: groupTools(work) })
+      out.push(...segment.slice(lastWork + 1))
+    } else {
+      out.push(...groupTools(segment))
+    }
+    segment = []
+  }
+  for (const [index, item] of items.entries()) {
+    const background = item.kind === 'tool' || item.kind === 'reasoning'
+      || (item.kind === 'message' && item.role === 'agent' && !item.images?.length)
+    if (background) {
+      if (!segment.length) canFold = index < lastPrompt || settled
+      segment.push(item)
+    } else {
+      flush()
+      out.push(item)
+    }
+  }
+  flush()
+  return out
+}
+
+function groupTools(items) {
   const out = []
   let work = null
   const flush = () => {
@@ -41,6 +81,30 @@ export function quietRail(items) {
   }
   flush()
   return out
+}
+
+/// Summarize collapsed work from what actually happened, without reading
+/// command output or pretending the event log reports elapsed time.
+export function activitySummary(items) {
+  let commands = 0
+  let edits = 0
+  let actions = 0
+  let updates = 0
+  let failures = 0
+  for (const item of items) {
+    if (item.kind === 'message') updates++
+    if (item.kind !== 'work') continue
+    for (const tool of item.items) {
+      if (isCommandExecution(tool)) commands++
+      else if (isFileChangeTool(tool)) edits++
+      else actions++
+      if (tool.state === 'failed') failures++
+    }
+  }
+  const parts = [[commands, 'command'], [edits, 'file change'], [actions, 'action'], [updates, 'update']]
+    .filter(([count]) => count > 0)
+    .map(([count, word]) => `${count} ${word}${count === 1 ? '' : 's'}`)
+  return { label: parts.join(', ') || 'Thinking', failures }
 }
 
 /// One line for a work row. Live names the step that is running. A

@@ -231,6 +231,69 @@ fn registry_error(e: RegistryError) -> Response {
     }
 }
 
+/// Account operations never go through the personal device relay. Only this
+/// closed set of routes may use the signed-in account's bearer.
+pub async fn teams(
+    State(app): State<Arc<App>>,
+    method: Method,
+    uri: Uri,
+    body: axum::body::Bytes,
+) -> Response {
+    let path = uri.path().strip_prefix("/cloud/teams").unwrap_or("/");
+    let parts: Vec<_> = path.strip_prefix('/').unwrap_or(path).split('/').collect();
+    let id = |value: &str| uuid::Uuid::parse_str(value).is_ok() && value.len() == 36;
+    let allowed = match (&method, parts.as_slice()) {
+        (&Method::GET | &Method::POST, [""]) => path.is_empty(),
+        (&Method::GET, [team]) => id(team),
+        (&Method::POST, ["invites", "accept"]) => true,
+        (&Method::POST, [team, "invites"]) => id(team),
+        (&Method::DELETE, [team, "invites" | "members", target]) => id(team) && id(target),
+        _ => false,
+    };
+    if !allowed {
+        return json_error(StatusCode::NOT_FOUND, "Unknown Teams action.");
+    }
+    if body.len() > 16 * 1024 {
+        return json_error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "The team request is too large.",
+        );
+    }
+    let payload = if method == Method::POST {
+        match serde_json::from_slice::<Value>(&body) {
+            Ok(data) => Some(data),
+            Err(_) => {
+                return json_error(
+                    StatusCode::BAD_REQUEST,
+                    "The team request could not be read.",
+                );
+            }
+        }
+    } else {
+        None
+    };
+    let token = match app.cloud.account_token().await {
+        Ok(token) => token,
+        Err(CloudError::SignedOut | CloudError::OAuth(_)) => {
+            return json_error(
+                StatusCode::UNAUTHORIZED,
+                "Sign in to OpenRemote Cloud to use Teams.",
+            );
+        }
+        Err(err) => return cloud_error(err),
+    };
+    match app
+        .cloud
+        .registry()
+        .teams(method.as_str(), path, &token, payload.as_ref())
+        .await
+    {
+        Ok(Value::Null) if method == Method::DELETE => StatusCode::NO_CONTENT.into_response(),
+        Ok(data) => Json(data).into_response(),
+        Err(err) => registry_error(err),
+    }
+}
+
 /// The account's devices with who is online, from this device's view.
 pub async fn devices(State(app): State<Arc<App>>) -> Response {
     let Some(mesh) = app.cloud.mesh() else {

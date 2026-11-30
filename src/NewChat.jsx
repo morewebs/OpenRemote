@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowRight, ArrowUp, House, FolderOpen, Lightning, Plus, SlidersHorizontal, Star, UserCircle, X } from '@phosphor-icons/react'
+import { ArrowRight, ArrowUp, CaretDown, House, FolderOpen, Lightning, Plus, SlidersHorizontal, Star, UserCircle, X } from '@phosphor-icons/react'
 import PickerMenu from './PickerMenu.jsx'
 import { usePrivacyMode } from './privacy.js'
 import { useHint, useModelSwitches, usePaletteSource, useShortcut } from './keyboard.jsx'
@@ -578,6 +578,7 @@ export default function NewChat({
   )
   const accountState = useAppAccounts(apiFor, target, providerAccounts ? currentHarness.id : null)
   const accountKey = accountScope(target ?? thisDevice, currentHarness?.id)
+  const accountPickerOpen = picker?.kind === 'account' && picker.accountKey === accountKey
   const [accountSelection, setAccountSelection] = useState(null)
   const preferredAccount = accountSelection?.key === accountKey
     ? accountSelection.id
@@ -587,6 +588,9 @@ export default function NewChat({
     providerAccounts ? preferredAccount : null,
     currentHarness?.signed_in !== false || existingUsesApiKey,
   )
+  const previousAccount = chosenAccount.blocked
+    ? accountState.accounts.find((account) => account.id === preferredAccount)
+    : null
   const managedAccountId = providerAccounts ? chosenAccount.accountId : null
   const usingApiKey = existingUsesApiKey && !managedAccountId
   const accountsBlocked = providerAccounts && (accountState.loading || accountState.error || chosenAccount.blocked)
@@ -1614,6 +1618,48 @@ export default function NewChat({
     </>
   )
 
+  const appAccountPicker = providerAccounts && !accountState.loading && !accountState.error
+    && (chosenAccount.choices.length > 0 || chosenAccount.blocked) && (
+      <div className="nc-app-account">
+        <button
+          type="button"
+          className="nc-account-trigger"
+          aria-label={`${harnessLabel(currentHarness)} App account: ${chosenAccount.selected?.label ?? 'Choose account'}`}
+          aria-haspopup="listbox"
+          aria-expanded={accountPickerOpen}
+          onClick={(event) => setPicker(accountPickerOpen ? null : {
+            kind: 'account',
+            accountKey,
+            opener: event.currentTarget,
+          })}
+        >
+          <UserCircle size={18} aria-hidden="true" />
+          <span className="nc-account-name">
+            <span>{harnessLabel(currentHarness)} account</span>
+            <strong className={chosenAccount.selected ? 'pv' : undefined}>{chosenAccount.selected?.label ?? 'Choose account'}</strong>
+          </span>
+          <CaretDown size={13} aria-hidden="true" />
+        </button>
+        {accountPickerOpen && (
+          <PickerMenu
+            label="App account"
+            portal
+            hideSearch={chosenAccount.choices.length < 6}
+            items={chosenAccount.choices.map(({ id, label }) => ({ id, name: label, veiled: true }))}
+            selectedId={chosenAccount.selected?.id ?? ''}
+            opener={picker.opener}
+            onChoose={(id) => {
+              setAccountSelection({ key: accountKey, id })
+              rememberAppAccount(accountKey, id)
+              setPicker(null)
+            }}
+            onClose={() => setPicker(null)}
+            footer={<button type="button" onClick={openAccounts}>Manage accounts…</button>}
+          />
+        )}
+      </div>
+    )
+
   return (
     <div className={`newchat${isMobile ? ' is-phone' : ''}`} data-options-open={optionsOpen || undefined} data-home-state={mobileStatus?.kind}>
       {/* The top of the page, not the composer: the saved setups sit on the left
@@ -1627,6 +1673,7 @@ export default function NewChat({
         <h1 className={`nc-greeting${greetingOn || mobileStatus ? '' : ' is-out'}`}>
           {mobileStatus?.title ?? greetingAt(greetingIndex)}
         </h1>
+        {appAccountPicker}
         {mobileStatus && (
           <div className="nc-mobile-guidance" role="status">
             <p>{mobileStatus.detail}</p>
@@ -1958,7 +2005,12 @@ export default function NewChat({
         )}
         {providerAccounts && !accountState.loading && !accountState.error && chosenAccount.blocked && (
           <div className="nc-auth">
-            <p className="nc-auth-note">Reconnect or choose another App account.</p>
+            <p className="nc-auth-note" role="status">
+              {previousAccount
+                ? <><span className="pv">{previousAccount.label}</span> isn’t ready on this computer.</>
+                : 'Your previous App account isn’t available on this computer.'}
+              {' '}Reconnect it or choose another account.
+            </p>
             <button type="button" className="nc-auth-btn" onClick={openAccounts}>Manage accounts</button>
           </div>
         )}
@@ -1991,52 +2043,6 @@ export default function NewChat({
           </div>
         )}
         <div className="nc-below">
-          {providerAccounts && !accountState.loading && !accountState.error && (
-            chosenAccount.choices.length > 1 || (chosenAccount.blocked && chosenAccount.choices.length > 0)
-              ? (
-                <div className="nc-device">
-                  <button
-                    type="button"
-                    className="nc-meta nc-account-chip"
-                    aria-label={`App account: ${chosenAccount.selected?.label ?? 'Choose account'}`}
-                    aria-haspopup="listbox"
-                    aria-expanded={picker?.kind === 'account'}
-                    data-picker="account"
-                    title="Which App account runs this chat"
-                    onClick={(event) => {
-                      if (picker?.kind === 'account') setPicker(null)
-                      else openPicker('account')(event)
-                    }}
-                  >
-                    <UserCircle size={15} />
-                    <span className="pv">{chosenAccount.selected?.label ?? 'Choose account'}</span>
-                  </button>
-                  {picker?.kind === 'account' && (
-                    <PickerMenu
-                      label="App account"
-                      portal
-                      hideSearch={chosenAccount.choices.length < 6}
-                      items={chosenAccount.choices.map(({ id, label }) => ({ id, name: label, veiled: true }))}
-                      selectedId={chosenAccount.selected?.id ?? ''}
-                      opener={picker?.opener}
-                      onChoose={(id) => {
-                        setAccountSelection({ key: accountKey, id })
-                        rememberAppAccount(accountKey, id)
-                        setPicker(null)
-                      }}
-                      onClose={() => setPicker(null)}
-                      footer={<button type="button" onClick={openAccounts}>Manage accounts…</button>}
-                    />
-                  )}
-                </div>
-              )
-              : managedAccountId && (
-                <span className="nc-meta nc-account-chip" title="App account">
-                  <UserCircle size={15} />
-                  <span className="pv">{chosenAccount.selected.label}</span>
-                </span>
-              )
-          )}
           {/* The project is picked, never typed: the registered projects
               on the machine the chat runs on, "No project" for a chat
               that belongs to none, and the one way to add - the picker's

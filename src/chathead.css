@@ -157,6 +157,26 @@
 .ch-notice--failure,
 .ch-danger { color: var(--red); }
 
+.ch-failure-details {
+  min-width: 0;
+  color: var(--text-2);
+}
+
+.ch-failure-details[open] { flex-basis: 100%; }
+
+.ch-failure-details summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.ch-failure-details pre {
+  max-height: 140px;
+  overflow: auto;
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  font-family: var(--font-mono);
+}
+
 /* The pane itself already names the chat, so its header needs just one row. */
 .split-area.is-split .ch {
   grid-template: "meta actions" auto / minmax(0, 1fr) auto;

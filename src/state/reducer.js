@@ -151,6 +151,7 @@ export function mergeSessionIntoChat(existing, session) {
     // the next beat is measured against it.
     foldedAt: existing.foldedAt,
     timeline: existing.timeline,
+    lastIdlePromptId: existing.lastIdlePromptId,
     foldedSeq: existing.foldedSeq,
     pendingDecisionId: existing.pendingDecisionId,
     context: existing.context,
@@ -314,6 +315,11 @@ export function foldEvent(chat, event) {
     }
     case 'session.status_changed': {
       chat.status = chatStatus(payload.status)
+      if (chat.status === 'idle') {
+        chat.lastIdlePromptId = chat.timeline.findLast(item => item.kind === 'message' && item.role === 'user')?.id
+      } else if (isActive(payload.status)) {
+        chat.lastIdlePromptId = undefined
+      }
       // The reason latches on failure, but only until the session is
       // healthy again: a non-failed status with no reason clears it, so
       // a later failure that carries no reason of its own never

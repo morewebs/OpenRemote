@@ -1,93 +1,107 @@
-// Account: the moreweb account this console belongs to - the sign-in and
-// its state, this device's identity in it, and the devices it spans.
-// One row per fact; a row renders only when the poll has answered its
-// fact, so nothing here is ever dead.
-
+import { useId } from 'react'
+import { CaretRight, Cloud, Desktop, DeviceMobile, Devices, UserCircle, UsersThree } from '@phosphor-icons/react'
 import { useConsole } from './state/console.jsx'
-import { cloudAnswered, kindLabel, platformLabel, signedIn } from './cloud.js'
+import { kindLabel, platformLabel, signedIn } from './cloud.js'
 import { isMobile } from './platform.js'
+import { list, text } from './shape.js'
 import CloudStateRow from './CloudStateRow.jsx'
-import './devices.css'
-import './panels.css'
+import './account.css'
 
-export default function AccountView({ onOpenMachines }) {
-  const { cloud, devices, thisDevice } = useConsole()
+export default function AccountView({ onOpenMachines, onOpenTeams, onOpenAppAccounts }) {
+  const { cloud, connection, devices, devicesAnswered, thisDevice } = useConsole()
+  const id = useId()
   const inCloud = signedIn(cloud)
-  const answered = cloudAnswered(cloud)
   const one = isMobile ? 'phone' : 'computer'
-  // The devices list knows the version; the cloud view answers even
-  // while it is empty. Whichever holds the fact, the row shows it.
-  const me = (devices ?? []).find((d) => d.id === thisDevice) ?? cloud?.device ?? null
-  const meDetail = me
-    ? [platformLabel(me.platform), kindLabel(me), me.app_version].filter(Boolean).join(' · ')
-    : null
-  const onlineCount = (devices ?? []).filter((d) => d.online).length
+  const DeviceIcon = isMobile ? DeviceMobile : Desktop
+  const registered = list(devices).filter((device) => device?.id)
+  // The registry knows the version; Cloud also knows this device before the
+  // registry answers, so the identity does not have to wait for both polls.
+  const me = registered.find((device) => device.id === thisDevice) ?? cloud?.device
+  const version = text(me?.app_version)
+  const deviceDetails = me
+    ? [platformLabel(me.platform), kindLabel(me), version && `Version ${version}`].filter(Boolean)
+    : []
+  const onlineCount = registered.filter((device) => device.online).length
 
   return (
-    <div className="panel">
-      <header className="dv-head">
-        <div>
-          <h1 className="dv-title">Account</h1>
-          <p className="dv-meta">
-            {!answered ? (
-              // The daemon has not answered yet: say that, rather than telling a
-              // signed-in person they are signed out for a poll.
-              'Checking'
-            ) : inCloud ? (
-              cloud.account?.email ? (
-                <span className="pv">{cloud.account.email}</span>
-              ) : (
-                'Signed in'
-              )
-            ) : (
-              'Not signed in'
-            )}
-          </p>
-        </div>
-      </header>
+    <div className="panel account-panel">
+      <div className="account-content">
+        <header className="account-header">
+          <h1>Account</h1>
+          <p>Manage your OpenRemote sign-in, teams, and connected devices.</p>
+        </header>
 
-      <h2 className="pn-section">Cloud</h2>
-      <p className="pn-lead">
-        Your moreweb account, and this {one}'s place in it.
-      </p>
-      <div className="pn-list pn-list--tight">
-        <CloudStateRow one={one} />
-      </div>
-
-      {me && (
-        <>
-          <h2 className="pn-section">This {one}</h2>
-          <div className="pn-list pn-list--tight">
-            <div className="pn-row">
-              <div>
-                <div className="pn-name pv">{me.name}</div>
-                <div className="pn-detail">{meDetail}</div>
-              </div>
-            </div>
+        <section className="account-cloud" aria-labelledby={id + '-cloud'}>
+          <div className="account-cloud-heading">
+            <span className="account-cloud-icon"><Cloud size={21} aria-hidden="true" /></span>
+            <h2 id={id + '-cloud'}>Cloud account</h2>
           </div>
-        </>
-      )}
+          <CloudStateRow one={one} />
+        </section>
 
-      {(devices ?? []).length > 0 && (
-        <>
-          <h2 className="pn-section">Devices</h2>
-          <div className="pn-list pn-list--tight">
-            <div className="pn-row">
-              <div>
-                <div className="pn-name">
-                  {devices.length} {devices.length === 1 ? 'device' : 'devices'} · {onlineCount} online
+        <section className="account-link" aria-labelledby={id + '-teams'}>
+          <div className="account-link-copy">
+            <UsersThree size={20} aria-hidden="true" />
+            <div><h2 id={id + '-teams'}>Teams</h2><p>Join a team or manage members and invitations.</p></div>
+          </div>
+          <button type="button" className="pn-btn" onClick={onOpenTeams}>Open Teams <CaretRight size={13} aria-hidden="true" /></button>
+        </section>
+
+        {onOpenAppAccounts && (
+          <section className="account-link" aria-labelledby={id + '-apps'}>
+            <div className="account-link-copy">
+              <UserCircle size={20} aria-hidden="true" />
+              <div><h2 id={id + '-apps'}>App accounts</h2><p>Provider sign-ins, managed on the computer that runs each App.</p></div>
+            </div>
+            <button type="button" className="pn-btn" onClick={onOpenAppAccounts}>Manage Apps <CaretRight size={13} aria-hidden="true" /></button>
+          </section>
+        )}
+
+        {(me || inCloud) && (
+          <section className="account-devices" aria-labelledby={id + '-devices'}>
+            <h2 id={id + '-devices'}>Devices</h2>
+            {me && (
+              <div className="account-device-row">
+                <DeviceIcon className="account-device-icon" size={19} aria-hidden="true" />
+                <div>
+                  <h3>This {one}</h3>
+                  <p className="account-device-name pv">{text(me.name) || 'Unnamed device'}</p>
+                  <ul className="account-device-meta" role="list" aria-label="Device details">
+                    {deviceDetails.map((detail) => <li key={detail}>{detail}</li>)}
+                  </ul>
                 </div>
-                <div className="pn-detail">Every device signed in on this account.</div>
               </div>
-              {/* Machines is Cloud's view - the button crosses over when
-                  this console sits in Local. */}
-              <button type="button" className="pn-btn" onClick={onOpenMachines}>
-                Machines
-              </button>
-            </div>
-          </div>
-        </>
-      )}
+            )}
+            {inCloud && (
+              <div className="account-device-row">
+                <Devices className="account-device-icon" size={19} aria-hidden="true" />
+                <div>
+                  <h3>Your device list</h3>
+                  {devicesAnswered ? (
+                    <dl className="account-device-stats">
+                      <div>
+                        <dt>Registered</dt>
+                        <dd>{registered.length}</dd>
+                      </div>
+                      <div>
+                        <dt>Online</dt>
+                        <dd>{onlineCount}</dd>
+                      </div>
+                    </dl>
+                  ) : (
+                    <p className="account-device-meta">
+                      {connection.state === 'error' ? 'Could not load devices.' : 'Checking your devices…'}
+                    </p>
+                  )}
+                </div>
+                <button type="button" className="account-machines" onClick={onOpenMachines}>
+                  Open Machines <CaretRight size={13} aria-hidden="true" />
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+      </div>
     </div>
   )
 }

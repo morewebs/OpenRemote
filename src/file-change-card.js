@@ -2,6 +2,27 @@ import { editRows } from './diff.js'
 
 const linesOf = text => text === '' ? [] : text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n')
 
+function writeFields(input) {
+  return {
+    path: input?.file_path ?? input?.path ?? input?.TargetFile,
+    content: input?.content ?? input?.CodeContent,
+    before: input?.old_string ?? input?.oldText,
+    after: input?.new_string ?? input?.newText,
+  }
+}
+
+// The collapsed activity row needs to recognize writes without building diffs.
+export function isFileChangeTool(item) {
+  if (item.name === 'fileChange') return true
+  if (Array.isArray(item.input?.changes)) {
+    return item.input.changes.some(change => typeof change?.path === 'string' && typeof change.diff === 'string')
+  }
+  const { path, content, before, after } = writeFields(item.input)
+  return typeof path === 'string' && Boolean(path) && (
+    typeof content === 'string' || (typeof before === 'string' && typeof after === 'string')
+  )
+}
+
 function patchLines(diff) {
   let before = 1, after = 1, inHunk = false
   const lines = []
@@ -66,15 +87,12 @@ export function fileChangeCards(item) {
       return [card(item, change.path, patchLines(change.diff), kind === 'add' ? 'create' : kind === 'delete' ? 'delete' : 'edit')]
     })
   }
-  const path = input.file_path ?? input.path ?? input.TargetFile
+  const { path, content, before, after } = writeFields(input)
   if (typeof path !== 'string' || !path) return []
-  const content = input.content ?? input.CodeContent
   if (typeof content === 'string') {
     const created = /\bcreated\b/i.test(typeof item.result === 'string' ? item.result : JSON.stringify(item.result ?? ''))
     return [card(item, path, linesOf(content).map((text, i) => ({ kind: 'add', number: i + 1, text })), created ? 'create' : 'write')]
   }
-  const before = input.old_string ?? input.oldText
-  const after = input.new_string ?? input.newText
   if (typeof before === 'string' && typeof after === 'string') return [card(item, path, editLines(before, after), 'edit', true)]
   return []
 }

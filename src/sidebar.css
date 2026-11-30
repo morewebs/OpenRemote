@@ -139,21 +139,20 @@
   top: 3px;
   bottom: 3px;
   left: 3px;
-  width: calc((100% - 8px) / 2);
+  width: calc((100% - 4px) / var(--mode-count, 2) - 2px);
   border-radius: 999px;
   background: var(--bg-active);
   pointer-events: none;
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.mode-switch[data-mode='cloud'] .mode-switch-thumb {
-  transform: translateX(calc(100% + 2px));
+  transform: translateX(calc((100% + 2px) * var(--mode-index, 0)));
 }
 
 .mode-switch button {
   position: relative;
   z-index: 1;
   flex: 1;
+  min-width: 0;
+  padding-inline: 3px;
   display: flex;
   align-items: center;
   justify-content: center;

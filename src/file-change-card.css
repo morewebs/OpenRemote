@@ -22,6 +22,41 @@
   color: var(--text-1);
 }
 
+.cv-file-list {
+  min-width: 0;
+  margin: 4px 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+.cv-file-list > header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  background: var(--cv-paper);
+  color: var(--text-1);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.cv-file-list > header span {
+  margin-inline-start: auto;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.cv-file-list > .file-change {
+  margin: 0;
+  padding: 0 10px;
+  border-top: 1px solid var(--line);
+}
+
+.cv-file-list .file-change-toggle { width: 100%; min-height: 34px; flex-wrap: wrap; }
+.cv-file-list .file-change-toggle > svg { margin-inline-start: auto; flex: none; }
+.cv-file-list .file-change-panel { margin: 0 0 9px; }
+.is-mobile .cv-file-list .file-change-toggle { min-height: 44px; }
+
 .file-change-name {
   min-width: 0;
   overflow: hidden;

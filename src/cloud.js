@@ -21,8 +21,7 @@ export function needsSignIn(cloud) {
  * null view (and a view with no state in it) is "not asked", not "signed out":
  * every start and every daemon restart spends a poll in that gap, and a
  * signed-in person who reads "Not signed in" for it is reading a guess. The
- * account row and the account view both ask this, so the two cannot disagree
- * about whether there is anything to say yet.
+ * account row uses this to wait for the answer before offering sign-in.
  */
 export function cloudAnswered(cloud) {
   return typeof cloud?.state === 'string'

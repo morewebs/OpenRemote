@@ -14,6 +14,7 @@
 
 import { decisionText } from './question-line.js'
 import { harnessLabel } from './harness-names.js'
+import { quietRail } from './quiet-rail.js'
 import { chatTitle } from './shape.js'
 
 // One tool's input or output is capped: a chat that pasted a whole log should
@@ -118,8 +119,9 @@ function decisionItem(item, out) {
  * build has no name for - so a chat on a plugin's harness is signed with
  * the name that plugin ships, not with its raw id.
  */
-export function chatMarkdown(chat, { harness = null, harnesses = null } = {}) {
-  const items = Array.isArray(chat?.timeline) ? chat.timeline : []
+export function chatMarkdown(chat, { harness = null, harnesses = null, conversationOnly = false } = {}) {
+  const timeline = Array.isArray(chat?.timeline) ? chat.timeline : []
+  const items = conversationOnly ? quietRail(timeline, chat ?? {}) : timeline
   const out = []
   out.shortened = 0
   const speaker = harnessLabel(harness ?? chat?.harness ?? null, harnesses) || 'The app'
@@ -140,7 +142,7 @@ export function chatMarkdown(chat, { harness = null, harnesses = null } = {}) {
       if (!body) continue
       out.push(`**${speaker}**`, '', body, '')
       wrote = true
-    } else if (item.kind === 'tool') {
+    } else if (item.kind === 'tool' && !conversationOnly) {
       wrote = toolItem(item, out) || wrote
     } else if (item.kind === 'decision') {
       wrote = decisionItem(item, out) || wrote
@@ -172,7 +174,7 @@ export function copiedLine({ lines = 0, shortened = 0 } = {}) {
 /// the sidebar's own menu ask one question. The copy reads this window's own
 /// record and fetches nothing, so a chat with no transcript here has nothing to
 /// give, and a chat whose only turns render to nothing is the same case.
-export function canCopyChat(chat) {
+export function canCopyChat(chat, options) {
   if (!Array.isArray(chat?.timeline) || chat.timeline.length === 0) return false
-  return chatMarkdown(chat) !== null
+  return chatMarkdown(chat, options) !== null
 }
