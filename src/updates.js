@@ -110,8 +110,8 @@ export function installCommand(available) {
   return available?.can_install === true ? 'update_install' : 'update_open_page'
 }
 
-/// Windows: the shell verifies the download and installs it, stopping the
-/// daemon first, and the app restarts into the new version. Elsewhere the
+/// On a self-updating build, the shell verifies the download, stops the
+/// daemon and installs it before restarting into the new version. Elsewhere the
 /// shell opens the release page it read at the last check. The console does
 /// not pass a URL either way: the shell opens only what it already holds, so
 /// this code cannot send the browser anywhere else.
@@ -154,8 +154,8 @@ export function updateBadge({ available = null, enabled = false, installing = fa
   }
 }
 
-/// The words of the confirmation. On Windows the install restarts the app, so
-/// running chats stop. On Linux nothing restarts when the page opens; the
+/// The words of the confirmation. A built-in install restarts the app, so
+/// running chats stop. Nothing restarts when the release page opens; the
 /// warning there says the chats stop when the user restarts after installing,
 /// which is the only restart that can stop them.
 export function confirmCopy({ available = null, runningChats = 0, canInstall = false } = {}) {

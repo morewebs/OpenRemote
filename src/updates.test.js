@@ -279,7 +279,7 @@ test('Settings draws the rows, and the search can land on them', () => {
 
 test('only an explicit can_install installs; anything else opens the release page', () => {
   assert.equal(installCommand({ ...offer, can_install: true }), 'update_install')
-  assert.equal(installCommand({ ...offer, can_install: false }), 'update_open_page', 'Linux is link-only')
+  assert.equal(installCommand({ ...offer, can_install: false }), 'update_open_page')
   assert.equal(installCommand({ version: '0.6.0' }), 'update_open_page', 'no flag, no install')
   assert.equal(installCommand(null), 'update_open_page', 'nothing offered')
 })
@@ -318,7 +318,7 @@ test('the badge hides while an install runs, since the app is about to restart',
   assert.equal(updateBadge({ available: offer, enabled: true, installing: true, runningChats: 0 }).show, false)
 })
 
-test('the confirmation for Windows says the app restarts, and warns about running chats', () => {
+test('the built-in install confirmation says the app restarts, and warns about running chats', () => {
   assert.deepEqual(confirmCopy({ available: offer, runningChats: 0, canInstall: true }), {
     title: 'OpenRemote 0.6.0 is ready',
     body: ['The app restarts to install it.'],

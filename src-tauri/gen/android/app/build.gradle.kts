@@ -29,6 +29,10 @@ val isNightly = providers.environmentVariable("OPENREMOTE_ANDROID_NIGHTLY").orNu
 android {
     compileSdk = 37
     namespace = "space.moreweb.openremote"
+    if (isNightly) {
+        // Only the sideloaded nightly can request a package install.
+        sourceSets.getByName("release").manifest.srcFile("src/nightly/AndroidManifest.xml")
+    }
     signingConfigs {
         if (hasReleaseKey) {
             create("release") {

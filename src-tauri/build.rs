@@ -11,6 +11,8 @@ const COMMANDS: &[&str] = &[
     "window_prefs",
     "set_window_prefs",
     "open_url",
+    "android_nightly_update_check",
+    "android_nightly_update_install",
     "browser_open",
     "browser_features",
     "browser_tabs",

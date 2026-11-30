@@ -91,7 +91,7 @@ export function UpdateConfirm({ available, runningChats, installing, onClose }) 
     setError(null)
     const outcome = await installUpdate()
     if (outcome.ok) {
-      // A Windows install restarts the app, so the dialog stays busy until it
+      // A built-in install restarts the app, so the dialog stays busy until it
       // does. A release page opens and the dialog has nothing more to say.
       if (!canInstall) onClose()
       return

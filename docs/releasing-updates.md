@@ -10,8 +10,9 @@ hours while it runs. Automatic checks can be turned off in the console. On
 Windows the app fetches a newer installer in the background as soon as a check
 finds it, keeps the bytes in memory, and verifies each file it takes against its
 signature. It installs from memory when the user confirms, and the daemon is
-stopped first. An update whose signature does not verify is refused. On Linux
-the badge only opens the release page; the app never replaces an AppImage.
+stopped first. An update whose signature does not verify is refused. On Linux,
+nightly AppImages also install and restart from the signed download; other
+Linux builds use the release page.
 
 ## Smaller Windows updates
 
@@ -125,8 +126,13 @@ still builds and carries its signatures.
 `.github/workflows/nightly.yml` builds after CI passes on a push to `main`, and on
 a manual run from `main`. It builds the Windows installer (NSIS) and the Linux
 AppImage, signed with the nightly updater key. It also builds signed Android
-APKs for universal, ARM64 and ARMv7. Download a newer nightly APK to update
-Android.
+APKs for universal, ARM64 and ARMv7. Android checks the rolling feed in About
+and downloads the universal APK from that version's dated release. It checks
+the package, version and signing certificate against the installed nightly
+before handing the APK to Android's installer. Android still requires user
+confirmation. If Android asks to allow installs from OpenRemote Nightly, grant
+the app permission, return to About, and tap Install update again. This path
+is not shipped in stable or Play builds.
 
 - Version: `<base>-nightly.<stamp>`. The base is the `version` in
   `tauri.conf.json` with its patch number raised by one, and the stamp is the UTC
@@ -144,3 +150,5 @@ Android.
 Before relying on a channel: install the build before the one you test, check
 that the app offers the new version, that the daemon stops before the installer
 runs, and that the app comes back on the new version with its chats.
+Older nightlies that lack the in-app installer need one manual update before
+they can use it. This applies to Android and to Linux AppImages.

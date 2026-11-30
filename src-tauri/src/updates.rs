@@ -8,8 +8,9 @@
 //! query and no identifier of its own to it.
 //!
 //! Windows installs in place. The installer is fetched in the background as
-//! soon as a check finds it, and held in memory until the user confirms. The
-//! other systems are sent to the release page instead.
+//! soon as a check finds it, and held in memory until the user confirms.
+//! Nightly AppImages on Linux also install in place. Other desktop builds
+//! are sent to the release page.
 //!
 //! On Windows the fetch takes the smallest route the feed offers: a patch from
 //! the installed version's uncompressed installer (kept, packed, from the last
@@ -52,8 +53,7 @@ pub struct Available {
     pub date: Option<String>,
     /// The release page the console's badge opens, from the feed's `page` key.
     pub page: Option<String>,
-    /// Whether this build installs the update itself. Only Windows does; the
-    /// other systems send the user to `page`.
+    /// Whether this build installs the update itself or opens `page`.
     pub can_install: bool,
     /// Whether the installer for this version is already in memory, so an
     /// install starts without a wait.
@@ -98,8 +98,29 @@ fn switched_on(app: &AppHandle) -> bool {
         .is_some_and(|k| !k.trim().is_empty())
 }
 
-/// Looks for a newer release. On Windows a newer one starts its download in
-/// the background here, so the console's install is one click away.
+fn can_install(app: &AppHandle) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        // A package manager owns other installs. Tauri replaces the actual
+        // AppImage, not the binary mounted inside it.
+        nightly_appimage_install(
+            app.config().identifier.as_str(),
+            app.env().appimage.is_some(),
+        )
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        cfg!(target_os = "windows")
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn nightly_appimage_install(identifier: &str, is_appimage: bool) -> bool {
+    identifier == "space.moreweb.openremote.nightly" && is_appimage
+}
+
+/// Looks for a newer release. Windows stages its update in the background.
 #[tauri::command]
 pub async fn update_check(app: AppHandle) -> Result<Check, String> {
     if !switched_on(&app) {
@@ -125,7 +146,7 @@ pub async fn update_check(app: AppHandle) -> Result<Check, String> {
     };
     let page = page_from(&update.raw_json);
     remember_page(page.clone());
-    let can_install = cfg!(target_os = "windows");
+    let can_install = can_install(&app);
     let version = update.version.clone();
     let available = Available {
         version: version.clone(),
@@ -138,7 +159,7 @@ pub async fn update_check(app: AppHandle) -> Result<Check, String> {
     // Fetched now, so the install is one click away. A failed fetch is dropped
     // without a word: the next check tries again, and an install fetches on
     // its own when no copy is held.
-    if can_install && !available.ready {
+    if cfg!(target_os = "windows") && !available.ready {
         if let Some(flight) = InFlight::begin(&STAGING) {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
@@ -153,11 +174,10 @@ pub async fn update_check(app: AppHandle) -> Result<Check, String> {
 }
 
 /// Download and verify the newer release, stop the daemon, install, and
-/// restart into the new version. Only Windows installs in place; the other
-/// systems open the release page instead (`update_open_page`).
+/// restart into the new version. Link-only builds use `update_open_page`.
 #[tauri::command]
 pub async fn update_install(app: AppHandle) -> Result<(), String> {
-    if !cfg!(target_os = "windows") {
+    if !can_install(&app) {
         return Err("install from the release page".into());
     }
     if !switched_on(&app) {
@@ -206,7 +226,7 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
         || desktop::start_daemon(&app),
     )
     .await?;
-    // macOS and Linux replace the app in place and return here; the Windows
+    // Linux replaces the AppImage in place and returns here; the Windows
     // installer has already taken over and the process has exited.
     app.restart();
 }
@@ -246,8 +266,10 @@ fn page_from(raw: &Value) -> Option<String> {
 /// passed over: the next one is its fallback, so only the last route's failure
 /// is reported.
 async fn fetch(app: &AppHandle, update: &Update) -> Result<Staged, String> {
-    if let Some(staged) = fetch_delta(app, update).await {
-        return Ok(staged);
+    if cfg!(target_os = "windows") {
+        if let Some(staged) = fetch_delta(app, update).await {
+            return Ok(staged);
+        }
     }
     let bytes = update
         .download(|_, _| {}, || {})
@@ -537,8 +559,9 @@ impl Drop for InstallSlot<'_> {
 #[cfg(test)]
 mod tests {
     use super::{
-        base_file_name, entry, file_entry, is_stale_base, keep_staged, page_from, stage_with,
-        staged_for, stop_then_install, take_staged, InFlight, InstallSlot, Staged, TARGET,
+        base_file_name, entry, file_entry, is_stale_base, keep_staged, nightly_appimage_install,
+        page_from, stage_with, staged_for, stop_then_install, take_staged, InFlight, InstallSlot,
+        Staged, TARGET,
     };
     use serde_json::json;
     use std::sync::atomic::AtomicBool;
@@ -550,6 +573,19 @@ mod tests {
             bytes,
             entry: None,
         }
+    }
+
+    #[test]
+    fn only_nightly_appimages_install_their_own_linux_updates() {
+        assert!(nightly_appimage_install(
+            "space.moreweb.openremote.nightly",
+            true
+        ));
+        assert!(!nightly_appimage_install(
+            "space.moreweb.openremote.nightly",
+            false
+        ));
+        assert!(!nightly_appimage_install("space.moreweb.openremote", true));
     }
 
     #[test]

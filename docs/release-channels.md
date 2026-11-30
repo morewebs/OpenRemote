@@ -151,6 +151,7 @@ the same as a run after CI. Nightly runs are never scheduled; they follow CI.
 Each stable release's `bundle.android.versionCode` must strictly exceed the
 previous tag's, or Android refuses the update install. The release preflight
 checks it for stable tags. The nightly APK uses minutes since the Unix epoch as
-its version code and installs alongside stable as OpenRemote Nightly. Download
-and install a newer APK to update. If Android prompts during Cloud sign-in,
-choose the app that started sign-in.
+its version code and installs alongside stable as OpenRemote Nightly. Check
+About for a newer nightly and confirm the installation with Android. If your
+installed nightly does not have that button yet, update it manually once. If
+Android prompts during Cloud sign-in, choose the app that started sign-in.

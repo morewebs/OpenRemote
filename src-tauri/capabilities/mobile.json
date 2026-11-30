@@ -8,6 +8,8 @@
     "core:default",
     "allow-daemon-info",
     "allow-open-url",
+    "allow-android-nightly-update-check",
+    "allow-android-nightly-update-install",
     "allow-browser-open",
     "allow-browser-features",
     "allow-browser-tabs",

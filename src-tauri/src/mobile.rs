@@ -26,6 +26,7 @@ pub fn run() {
         // The built-in browser: native pages over the console, the same
         // browser_* commands and browser:* events as the desktop.
         .plugin(crate::mobile_browser::init())
+        .plugin(crate::mobile_updates::init())
         .manage(DaemonState {
             info: std::sync::Mutex::new(DaemonInfo {
                 mobile: true,
@@ -35,6 +36,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             crate::daemon_info,
             open_url,
+            crate::mobile_updates::android_nightly_update_check,
+            crate::mobile_updates::android_nightly_update_install,
             crate::mobile_browser::browser_open,
             crate::mobile_browser::browser_features,
             crate::mobile_browser::browser_tabs,

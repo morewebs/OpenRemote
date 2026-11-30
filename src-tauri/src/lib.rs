@@ -21,6 +21,8 @@ mod mobile;
 // desktop's browser_* commands and browser:* events.
 #[cfg(target_os = "android")]
 mod mobile_browser;
+#[cfg(target_os = "android")]
+mod mobile_updates;
 // Its rules that need no phone, so the desktop's test build checks them too.
 #[cfg(any(target_os = "android", test))]
 mod phone_browser;
@@ -31,7 +33,7 @@ mod signin;
 #[cfg(desktop)]
 mod tray;
 // Updates: a newer signed release, checked every two hours by the console and
-// installed on the user's click. Desktop only; a phone updates from its store.
+// installed on the user's click. Android nightlies use their own updater.
 #[cfg(desktop)]
 mod delta_codec;
 #[cfg(desktop)]

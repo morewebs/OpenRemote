@@ -1,6 +1,22 @@
 // GitHub APK builds opt in explicitly. Store builds leave this feature out.
 export function githubAndroidUpdates({ native, mobile, distribution }) {
-  return native === true && mobile === true && distribution === 'github'
+  return native === true && mobile === true && (distribution === 'github' || distribution === 'github-nightly')
+}
+
+export function androidUpdateActions(distribution, { invoke, openUrl }) {
+  if (distribution === 'github-nightly') {
+    return {
+      check: () => invoke('android_nightly_update_check'),
+      install: ({ version }) => invoke('android_nightly_update_install', { version }),
+    }
+  }
+  return {
+    check: checkAndroidUpdate,
+    async install({ url }) {
+      if (!await openUrl(url)) throw new Error('The browser did not open')
+      return { permissionRequired: false }
+    },
+  }
 }
 
 function versionParts(value, stable = false) {

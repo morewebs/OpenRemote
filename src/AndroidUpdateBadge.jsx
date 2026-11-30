@@ -1,17 +1,24 @@
 import { useEffect, useState } from 'react'
 import { ArrowCircleUp, ArrowClockwise, CheckCircle, CircleNotch } from '@phosphor-icons/react'
-import { checkAndroidUpdate } from './android-updates.js'
+import { invoke } from '@tauri-apps/api/core'
+import { androidUpdateActions } from './android-updates.js'
 import { openExternal } from './platform.js'
+
+const distribution = import.meta.env.VITE_ANDROID_DISTRIBUTION
+const nightly = distribution === 'github-nightly'
+const actions = androidUpdateActions(distribution, { invoke, openUrl: openExternal })
 
 export default function AndroidUpdateBadge({ version }) {
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState({ status: 'checking' })
+  const [installing, setInstalling] = useState(false)
+  const [installNote, setInstallNote] = useState(null)
   useEffect(() => {
     let active = true
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 15_000)
     setState({ status: 'checking' })
-    checkAndroidUpdate(version, { signal: controller.signal })
+    actions.check(version, { signal: controller.signal })
       .then((update) => { if (active) setState({ status: update ? 'available' : 'current', update }) })
       .catch(() => { if (active) setState({ status: 'error' }) })
       .finally(() => clearTimeout(timeout))
@@ -23,6 +30,18 @@ export default function AndroidUpdateBadge({ version }) {
   }, [version, attempt])
 
   const retry = () => setAttempt((n) => n + 1)
+  const install = async () => {
+    setInstalling(true)
+    setInstallNote(null)
+    try {
+      const result = await actions.install(state.update)
+      if (result.permissionRequired) setInstallNote('Allow OpenRemote Nightly to install apps, then tap Update again.')
+    } catch (error) {
+      setInstallNote(typeof error === 'string' ? error : 'Could not open the installer. Tap Update to retry.')
+    } finally {
+      setInstalling(false)
+    }
+  }
   return (
     <span className="ab-update-status" role="status" aria-live="polite">
       {state.status === 'checking' ? (
@@ -39,17 +58,19 @@ export default function AndroidUpdateBadge({ version }) {
           className="ab-update-badge ab-update-badge--available"
           title={`Download OpenRemote ${state.update.version}. Android will ask you to install the APK.`}
           aria-label={`Update to OpenRemote ${state.update.version}`}
-          onClick={() => openExternal(state.update.url).then((opened) => {
-            if (!opened) setState({ status: 'error' })
-          }).catch(() => setState({ status: 'error' }))}
+          disabled={installing}
+          onClick={install}
         >
-          <ArrowCircleUp size={16} weight="fill" aria-hidden="true" /> Update available
+          {installing
+            ? <><CircleNotch className="ab-update-spinner" size={16} aria-hidden="true" /> Downloading…</>
+            : <><ArrowCircleUp size={16} weight="fill" aria-hidden="true" /> {nightly ? 'Install update' : 'Update available'}</>}
         </button>
       ) : (
         <button type="button" className="ab-update-badge" onClick={retry} title="Couldn't check for updates. Tap to retry.">
           <ArrowClockwise size={16} aria-hidden="true" /> Retry check
         </button>
       )}
+      {installNote && <span className="ab-update-note">{installNote}</span>}
     </span>
   )
 }

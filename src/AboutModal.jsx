@@ -1,9 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { CaretLeft, CaretRight, CircleNotch, X } from '@phosphor-icons/react'
-// The one copy of the version the UI renders - package.json is the
-// source; tauri.conf.json and src-tauri/Cargo.toml carry it for the
-// installer side.
-import { version } from '../package.json'
+import { getVersion } from '@tauri-apps/api/app'
+import { version as packageVersion } from '../package.json'
 import './about.css'
 import { hasTauri, isMobile } from './platform.js'
 import { SplashMark } from './Splash.jsx'
@@ -14,12 +12,21 @@ import DesktopUpdateBadge from './DesktopUpdateBadge.jsx'
 
 // This dynamic chunk is omitted entirely unless the APK pipeline opts in.
 // A future Play build uses its own distribution value and has no checker.
-const AndroidUpdateBadge = import.meta.env.VITE_ANDROID_DISTRIBUTION === 'github'
+const distribution = import.meta.env.VITE_ANDROID_DISTRIBUTION
+const AndroidUpdateBadge = (distribution === 'github' || distribution === 'github-nightly')
   ? lazy(() => import('./AndroidUpdateBadge.jsx'))
   : null
 
 export default function AboutModal({ onClose, daemonVersion, api }) {
   const [view, setView] = useState('about')
+  const [version, setVersion] = useState(hasTauri ? null : packageVersion)
+  useEffect(() => {
+    if (!hasTauri) return
+    let active = true
+    getVersion().then((value) => { if (active) setVersion(value) })
+      .catch(() => { if (active) setVersion(packageVersion) })
+    return () => { active = false }
+  }, [])
   useBack(true, onClose)
   useBack(view === 'licenses', () => setView('about'))
   const panelRef = useRef(null)
@@ -90,8 +97,8 @@ export default function AboutModal({ onClose, daemonVersion, api }) {
         {view === 'about' ? (
           <>
             <div className="ab-version ab-version-line">
-              <span>Version {version}</span>
-              {hasTauri && /Windows/.test(navigator.userAgent) && <DesktopUpdateBadge />}
+              <span>Version {version ?? '…'}</span>
+              {hasTauri && /Windows|Linux/.test(navigator.userAgent) && <DesktopUpdateBadge />}
             </div>
             {daemonVersion && <div className="ab-version">Background service {daemonVersion}</div>}
             <div className="ab-sep" />
@@ -156,8 +163,8 @@ function AboutScreen({
             <div className="ab-row">
               <span className="ab-row-label">Version</span>
               <div className="ab-version-line">
-                <span className="ab-row-value">{version}</span>
-                {githubAndroidUpdates({ native: hasTauri, mobile: isMobile, distribution: import.meta.env.VITE_ANDROID_DISTRIBUTION }) && AndroidUpdateBadge && (
+                <span className="ab-row-value">{version ?? '…'}</span>
+                {version && githubAndroidUpdates({ native: hasTauri, mobile: isMobile, distribution }) && AndroidUpdateBadge && (
                   <Suspense fallback={<span className="ab-update-badge" role="status"><CircleNotch className="ab-update-spinner" size={16} aria-hidden="true" /> Checking…</span>}>
                     <AndroidUpdateBadge version={version} />
                   </Suspense>

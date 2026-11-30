@@ -8,9 +8,29 @@ const fetchRelease = (data) => async () => ({ ok: true, json: async () => data }
 
 test('only native Android GitHub builds get the updater, never Play, web, or desktop', () => {
   assert.equal(githubAndroidUpdates({ native: true, mobile: true, distribution: 'github' }), true)
+  assert.equal(githubAndroidUpdates({ native: true, mobile: true, distribution: 'github-nightly' }), true)
   for (const options of [{ native: true, mobile: true, distribution: 'play' }, { native: true, mobile: true }, { native: false, mobile: true, distribution: 'github' }, { native: true, mobile: false, distribution: 'github' }]) {
     assert.equal(githubAndroidUpdates(options), false)
   }
+})
+
+test('nightly check and install use native commands, never the stable browser download', async () => {
+  const { androidUpdateActions } = await import('./android-updates.js')
+  const calls = []
+  const offer = { version: '0.6.8-nightly.202611301320' }
+  const actions = androidUpdateActions('github-nightly', {
+    invoke: async (...args) => {
+      calls.push(args)
+      return args[0].endsWith('_check') ? offer : { permissionRequired: false }
+    },
+    openUrl: () => assert.fail('nightly must not open the browser'),
+  })
+  assert.deepEqual(await actions.check('0.6.8-nightly.202611300801'), offer)
+  assert.deepEqual(await actions.install(offer), { permissionRequired: false })
+  assert.deepEqual(calls, [
+    ['android_nightly_update_check'],
+    ['android_nightly_update_install', { version: offer.version }],
+  ])
 })
 
 test('a newer published release offers its official universal APK', async () => {

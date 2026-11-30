@@ -257,6 +257,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       OPENREMOTE_ANDROID_NIGHTLY: '1'
+      VITE_ANDROID_DISTRIBUTION: github-nightly
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -349,6 +350,7 @@ jobs:
             badging="$("$tools/aapt" dump badging "$APK")"
             grep -F "package: name='space.moreweb.openremote.nightly' versionCode='$version_code' versionName='$VERSION'" <<< "$badging"
             grep -Fx "application-label:'OpenRemote Nightly'" <<< "$badging"
+            grep -Fx "uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'" <<< "$badging"
             abis="$(unzip -Z1 "$APK" | sed -n 's|^lib/\([^/]*\)/.*\.so$|\1|p' | sort -u)"
             case "$name" in
               arm64) expected=arm64-v8a ;;
@@ -420,7 +422,7 @@ jobs:
             echo "Built from \`main\` at \`${SHA:0:7}\` on $(date -u +'%Y-%m-%d %H:%M UTC')."
             echo
             echo "Windows SmartScreen may prompt for More info, then Run anyway."
-            echo "Desktop apps use the rolling nightly update feed. Android updates are installed from the APK downloads."
+            echo "OpenRemote Nightly checks for updates in About. Android asks for confirmation before installing."
             echo "Android installs as OpenRemote Nightly alongside stable. If prompted during Cloud sign-in, choose the app that started sign-in."
             echo
             if [ -n "$previous" ]; then

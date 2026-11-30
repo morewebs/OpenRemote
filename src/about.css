@@ -333,6 +333,13 @@ button.ab-update-badge {
   color: #a8ceff;
 }
 
+.ab-update-note {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
 button.ab-update-badge:hover {
   filter: brightness(1.15);
 }
