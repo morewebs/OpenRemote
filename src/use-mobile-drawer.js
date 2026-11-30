@@ -37,14 +37,15 @@ export function useMobileDrawer(enabled, open, setOpen) {
 
   return {
     onPointerDown(event) {
-      const sheet = event.currentTarget
+      const frame = event.currentTarget
       if (active.current || !event.isPrimary || event.pointerType === 'mouse' || event.button !== 0 ||
-        !sheet.contains(event.target) || event.target.closest?.(
+        !frame.contains(event.target) || event.target.closest?.(
           'input, textarea, select, [contenteditable], [role="dialog"], [role="listbox"], [role="menu"]',
         )) return
-      const frame = sheet.parentElement
-      const width = frame.querySelector('.sidebar')?.offsetWidth
-      if (!width) return
+      const sheet = frame.querySelector('.app-sheet')
+      const sidebar = frame.querySelector('.sidebar')
+      const width = sidebar?.offsetWidth
+      if (!width || (!sheet.contains(event.target) && !(open && sidebar.contains(event.target)))) return
       const origin = sheet.getBoundingClientRect().left - frame.getBoundingClientRect().left
       active.current = { id: event.pointerId, x: event.clientX, y: event.clientY, origin, width, frame, sheet, claimed: false }
     },
@@ -60,9 +61,9 @@ export function useMobileDrawer(enabled, open, setOpen) {
           return
         }
         drag.claimed = true
-        // Keep the gesture and its release on the sheet, not the button or
-        // backdrop it started on. A later tap is then a separate action.
-        drag.sheet.setPointerCapture(event.pointerId)
+        // Capture before the drawer layer moves under the sheet. The release
+        // must not click the row, toggle or backdrop where the drag began.
+        drag.frame.setPointerCapture(event.pointerId)
         drag.frame.classList.add('drawer-dragging')
       }
       const offset = Math.max(0, Math.min(drag.width, drag.origin + dx))

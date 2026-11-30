@@ -1276,14 +1276,12 @@ function Shell() {
   const body = () => (
     <div
       className={`app-frame${isMobile ? ' is-mobile' : ''}${isMobile && workspaceReady && sidebarOpen ? ' drawer-open' : ''}`}
+      {...drawerSwipe}
     >
       {/* On a phone the sidebar stays put. The sheet - bar and page
           together - slides right to reveal it. */}
       {isMobile && sidebar}
-      <div
-        className="app-sheet"
-        {...drawerSwipe}
-      >
+      <div className="app-sheet">
       {isMobile && workspaceReady && sidebarOpen && (
         <div
           className="sb-backdrop"
