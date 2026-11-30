@@ -36,7 +36,7 @@ test('the armed labels carry what goes with the record', () => {
 })
 
 test('the rule trash says the schedule goes with the rule', () => {
-  const view = source('AutomationsView.jsx')
+  const view = source('AutomationRule.jsx')
   assert.match(view, /Remove it and its schedule/)
   assert.match(view, /The rule and its schedule go, and there is no undo/)
 })
@@ -119,7 +119,7 @@ test('Escape keeps: an armed row is disarmed by the key, in every pane that uses
   assert.match(hook, /event\.stopPropagation\(\)/, 'and it does not also reach a dialog underneath')
   assert.match(hook, /setArmed\(\(\) => clearRow\(\)\)/, 'the arm goes, nothing is removed')
   assert.match(hook, /removeEventListener\('keydown', keyed\.current\.onKeyDown\)/, 'and the listener is detached with the control')
-  for (const pane of ['PluginsView.jsx', 'AutomationsView.jsx', 'EndpointManager.jsx', 'McpServersSection.jsx']) {
+  for (const pane of ['PluginsView.jsx', 'AutomationRule.jsx', 'EndpointManager.jsx', 'McpServersSection.jsx']) {
     const file = source(pane)
     assert.match(file, /useArmedRow\(/, `${pane} uses the shared hook`)
     assert.match(file, /ref=\{armWatch\.buttonRef\}|buttonRef=\{armWatch\.buttonRef\}/, `${pane} puts the hook on its armed control`)

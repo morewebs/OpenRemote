@@ -13,6 +13,7 @@ pub mod embedded;
 pub mod files;
 pub mod fsdirs;
 pub mod git_place;
+pub mod guest;
 pub mod host;
 pub mod http;
 pub mod images;

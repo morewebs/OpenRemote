@@ -63,3 +63,13 @@ export function nextRunLabel(rule, now = Date.now()) {
     ? `next ${clock}`
     : `next ${DAY.format(next)}, ${clock}`
 }
+
+export function nextScheduledRule(rules, canRun, now = Date.now()) {
+  let next = null
+  for (const rule of rules) {
+    if (!canRun(rule)) continue
+    const at = nextRunAt(rule, now)
+    if (at != null && (!next || at < next.at)) next = { rule, at }
+  }
+  return next
+}

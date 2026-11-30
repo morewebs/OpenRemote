@@ -236,6 +236,24 @@ export function groupEntriesByCategory(entries) {
   })
 }
 
+// Only ambiguous names need a source line while browsing. Use the visible
+// title so spelling differences in a marketplace id do not hide a collision.
+export function entriesWithSharedTitles(entries) {
+  const first = new Map()
+  const shared = new Set()
+  for (const entry of entries ?? []) {
+    const title = pluginTitle(entry?.display_name ?? entry?.name).toLowerCase().replace(/\s+/g, ' ')
+    if (!title) continue
+    if (first.has(title)) {
+      shared.add(first.get(title))
+      shared.add(entry)
+    } else {
+      first.set(title, entry)
+    }
+  }
+  return shared
+}
+
 // Search catalog entries by query, category, and marketplace. When a text
 // query is provided, entries are scored by relevance (exact match > prefix
 // match > description match > author/marketplace) with safe substring

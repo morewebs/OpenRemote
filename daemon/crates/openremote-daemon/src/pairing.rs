@@ -676,7 +676,7 @@ impl PairingHost {
 /// The console's own origins, as in the daemon's API: these routes are
 /// merged into the loopback router after its CORS layer, so they carry their
 /// own. A phone's origin never appears here.
-fn console_cors() -> CorsLayer {
+pub(crate) fn console_cors() -> CorsLayer {
     CorsLayer::new()
         .allow_origin(AllowOrigin::predicate(|origin, _| {
             let Ok(s) = origin.to_str() else {
@@ -698,7 +698,11 @@ fn console_cors() -> CorsLayer {
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
 }
 
-async fn owner_gate(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
+pub(crate) async fn owner_gate(
+    State(app): State<Arc<App>>,
+    request: Request,
+    next: Next,
+) -> Response {
     let presented = bearer(&request);
     if openremote_core::same_secret(presented, &app.token) {
         return next.run(request).await;
@@ -1018,7 +1022,7 @@ fn digest(token: &str) -> String {
 ///
 /// Stripped, not replaced, and before the length cap, so a name of forty
 /// invisibles plus a word keeps the word instead of becoming punctuation.
-fn clean_name(raw: Option<&str>) -> String {
+pub(crate) fn clean_name(raw: Option<&str>) -> String {
     let name: String = raw
         .unwrap_or_default()
         .chars()

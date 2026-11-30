@@ -1,17 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Check, ListChecks } from '@phosphor-icons/react'
 import { AutomationRunRow } from './AutomationRunHistory.jsx'
-import { REVIEW_KEY, readReviewedRuns, reviewRows, writeReviewedRuns } from './automation-review.js'
+import { REVIEW_KEY, activityRows, readReviewedRuns, reviewRows, writeReviewedRuns } from './automation-review.js'
 
 const REVIEW_CHANGED = 'openremote:automation-review-changed'
 
-export default function AutomationReview({ rules, sessionIds, onOpenChat }) {
-  const [open, setOpen] = useState(false)
-  const [showAll, setShowAll] = useState(false)
+export function useRunReview(rules) {
   const [reviewed, setReviewed] = useState(() => readReviewedRuns())
   const [notSaved, setNotSaved] = useState(false)
-  const toReview = useRef(null)
-  const pending = reviewRows(rules, reviewed)
-  const rows = showAll && open ? reviewRows(rules, reviewed, true) : pending
+  const pending = useMemo(() => reviewRows(rules, reviewed), [rules, reviewed])
 
   useEffect(() => {
     const refresh = (event) => {
@@ -31,37 +28,57 @@ export default function AutomationReview({ rules, sessionIds, onOpenChat }) {
     const saved = writeReviewedRuns(next)
     setNotSaved(!saved)
     if (saved) window.dispatchEvent(new Event(REVIEW_CHANGED))
+  }
+  return { reviewed, pending, markReviewed, notSaved }
+}
+
+export default function AutomationReview({ rules, review, sessionIds, onOpenChat, showAll, setShowAll }) {
+  const toReview = useRef(null)
+  const { reviewed, pending, notSaved, markReviewed } = review
+  const rows = showAll ? activityRows(rules, reviewed, true) : pending
+  const mark = (ids) => {
+    markReviewed(ids)
     if (!showAll) toReview.current?.focus()
   }
 
   return (
-    <details className="am-presets am-review" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>Review runs <span>{pending.length} to review</span></summary>
-      {open && (
-        <>
-          <div className="am-review-controls" role="group" aria-label="Run review filters">
-            <button type="button" className="dv-act" ref={toReview} aria-pressed={!showAll} onClick={() => setShowAll(false)}>To review</button>
-            <button type="button" className="dv-act" aria-pressed={showAll} onClick={() => setShowAll(true)}>All runs</button>
-            <button type="button" className="dv-act" disabled={!pending.length} onClick={() => markReviewed(pending.map(({ run }) => run.id))}>Mark all reviewed</button>
-          </div>
-          {notSaved && <p className="am-suggestion-note" role="status">Review marks could not be saved for next time.</p>}
-          {rows.length ? (
-            <ol className="am-run-list">
-              {rows.map(({ ruleName, run }) => (
-                <AutomationRunRow key={run.id} {...{ run, ruleName, onOpenChat, sessionIds }}>
-                  {reviewed.has(run.id) ? <span>Reviewed</span> : (
-                    <button type="button" className="dv-act" onClick={() => markReviewed([run.id])}>Mark reviewed</button>
-                  )}
-                </AutomationRunRow>
+    <div className="am-review">
+      <header className="am-activity-head">
+        <h2>Recent runs</h2>
+        <p>Check what each rule did and open the chat it started.</p>
+      </header>
+      <div className="am-review-controls">
+        <div className="am-review-filters" role="group" aria-label="Run activity filters">
+          <button type="button" ref={toReview} aria-pressed={!showAll} onClick={() => setShowAll(false)}>To review <span>{pending.length}</span></button>
+          <button type="button" aria-pressed={showAll} onClick={() => setShowAll(true)}>All runs</button>
+        </div>
+        {pending.length > 0 && (
+          <button type="button" className="am-button" onClick={() => mark(pending.map(({ run }) => run.id))}>
+            <Check size={15} aria-hidden="true" /> Mark all reviewed
+          </button>
+        )}
+      </div>
+      {notSaved && <p className="am-alert" role="status">Review marks could not be saved for next time.</p>}
+      {rows.length ? (
+        <ol className="am-run-list am-run-list--global">
+          {rows.map(({ ruleName, run }) => (
+            <AutomationRunRow key={run.id} {...{ run, ruleName, onOpenChat, sessionIds }}>
+              {run.status !== 'running' && (reviewed.has(run.id) ? <span className="am-reviewed"><Check size={14} aria-hidden="true" /> Reviewed</span> : (
+                <button type="button" className="am-button" onClick={() => {
+                  mark([run.id])
+                  if (showAll) toReview.current?.focus()
+                }}>Mark reviewed</button>
               ))}
-            </ol>
-          ) : (
-            <p className="am-suggestion-note" role="status">
-              {showAll ? 'No finished runs yet.' : 'No runs waiting for review.'}
-            </p>
-          )}
-        </>
+            </AutomationRunRow>
+          ))}
+        </ol>
+      ) : (
+        <div className="am-empty" role="status">
+          <ListChecks size={30} aria-hidden="true" />
+          <h3>{showAll ? 'No runs yet' : 'Nothing to review'}</h3>
+          <p>{showAll ? 'Runs will appear here as they start.' : 'Finished runs appear here until you mark them reviewed.'}</p>
+        </div>
       )}
-    </details>
+    </div>
   )
 }

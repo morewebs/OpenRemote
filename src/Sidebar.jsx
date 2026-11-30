@@ -22,12 +22,12 @@ import {
   House,
   PushPin,
   PushPinSlash,
-  Lightning,
   MagnifyingGlass,
   Globe,
   PencilSimple,
   Plus,
   PuzzlePiece,
+  Repeat,
   TrashSimple,
   X,
 } from '@phosphor-icons/react'
@@ -934,6 +934,8 @@ export default function Sidebar({
   }
 
   const draggedRow = dragging && order.includes(dragging.id) && rows.find((row) => row.id === dragging.id)
+  // An empty shelf is only useful as a target while dragging a chat into it.
+  const canDropOnPins = !searching && draggedRow && !waitingIds.has(draggedRow.id)
 
   // A line indicates placement between rows; it never doubles as a folder move.
   const placementTarget = (group, id = null) => {
@@ -1410,7 +1412,7 @@ export default function Sidebar({
   )
 
   return (
-    <aside className={`sidebar${open ? '' : ' collapsed'}`}>
+    <aside className={`sidebar${open ? '' : ' collapsed'}`} inert={isMobile && !open}>
       <div className="sb-actions">
         {/* Local is this computer's chats; Cloud is the synced chats of
             every device the user signed in on. A phone has only Cloud. */}
@@ -1512,13 +1514,13 @@ export default function Sidebar({
                 className={`side-tile${active === 'automations' && !searchOn ? ' on' : ''}`}
                 onClick={() => onSelect('automations')}
               >
-                <Lightning size={18} weight="duotone" />
+                <Repeat size={18} aria-hidden="true" />
                 Automations
               </button>
             )}
           </div>
         </div>
-        <div className={`machines-reveal${mode === 'cloud' ? '' : ' closed'}`}>
+        <div className={`machines-reveal sb-machines${mode === 'cloud' ? '' : ' closed'}`}>
           <div className="machines-clip">
             <button
               className={`side-tile${active === 'machines' && !searchOn ? ' on' : ''}`}
@@ -1601,7 +1603,7 @@ export default function Sidebar({
           </section>
         )}
 
-        {(pinned.length > 0 || (!searching && rows.length > 0)) && (
+        {(pinned.length > 0 || canDropOnPins) && (
           <section className="sb-pinned" aria-label="Pinned chats">
             <div
               className="section-title sb-pinned-head"
@@ -1611,7 +1613,7 @@ export default function Sidebar({
             >
               <PushPin size={13} aria-hidden="true" />
               Pinned
-              {draggedRow && !searching && !waitingIds.has(draggedRow.id) && (
+              {canDropOnPins && (
                 <span className="sb-pin-drop-label">{groupsByChat.get(draggedRow.id) === PINNED ? 'Move to top' : 'Drop to pin'}</span>
               )}
             </div>

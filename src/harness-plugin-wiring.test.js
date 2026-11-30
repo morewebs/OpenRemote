@@ -50,7 +50,7 @@ test('every surface that names a harness can print the daemon\'s own name', () =
   assert.match(source('chat-markdown.js'), /harnessLabel\(harness \?\? chat\?\.harness \?\? null, harnesses\)/)
   // The rules list prints the same label its search matches.
   assert.match(source('automation.js'), /harnessLabel\(rule\?\.harness, harnesses\)/)
-  assert.match(source('AutomationsView.jsx'), /harnessLabel\(rule\.harness, harnesses\)/)
+  assert.match(source('AutomationRule.jsx'), /harnessLabel\(rule\.harness, harnesses\)/)
   // A chat's own header, facts row and permission tooltips all name the harness
   // through one value read from the daemon's row.
   assert.match(source('ChatView.jsx'), /const harnessText = harnessLabel\(harness \?\? chat\.harness\)/)

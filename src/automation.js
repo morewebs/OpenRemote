@@ -52,8 +52,7 @@ export { formDiffers } from './form-dirty.js'
 
 // ---- the list's search ----
 //
-// The rules list draws every rule it has, and there is no second place to look
-// one up, so search is the list's only way in. It matches what a row prints:
+// Search matches what a collapsed row prints:
 // the rule's name, the sentence its trigger shows (which carries the trigger's
 // own kind words and its time) and the harness's display name. The label is the
 // row's own, read from the daemon's harness list when the caller passes it, so
@@ -66,18 +65,7 @@ export { formDiffers } from './form-dirty.js'
 // A rule's switch is not a word: a disabled rule is still a rule in the list,
 // and searching for its name finds it whatever its state.
 
-/** The only line the list shows when there is nothing to filter yet. The noun
- *  is the contract's ("rule"), and the verb is the one the form's button uses
- *  ("Create rule"), so the empty list and the button that fills it agree. */
-export const RULE_EMPTY_NONE = 'No rules yet. Create one.'
-
-// The count at which the list gets its search field, and so its hint: the
-// field and the placeholder arrive together. Six is a chosen number, not a
-// measurement. A rule row is about one line, six of them is roughly what a
-// person takes in without scanning, and below that a search field would be a
-// control over a list that already fits at a glance. Change it by eye if the
-// panel's height changes; nothing measures it.
-export const RULE_SEARCH_HINT_FROM = 6
+export const RULE_EMPTY_NONE = 'No rules yet'
 
 /** The words the row puts on screen for this rule, one entry per field,
  *  lowercased. Kept apart rather than joined because a query word must not be
@@ -129,14 +117,6 @@ export function ruleCountLine(shown, total) {
 export function ruleEmptyLine(query) {
   const words = String(query ?? '').trim()
   return words ? `No rules match “${words}”.` : RULE_EMPTY_NONE
-}
-
-/**
- * The field's hint, or '' when the list is short enough that it needs none.
- * `total` is how many rules the list holds, not how many a search shows.
- */
-export function ruleSearchHint(total) {
-  return (total ?? 0) >= RULE_SEARCH_HINT_FROM ? 'Search rules' : ''
 }
 
 // ---- when no rule can run ----

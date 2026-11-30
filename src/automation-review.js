@@ -1,11 +1,19 @@
 export const REVIEW_KEY = 'openremote-reviewed-automation-runs'
 
-export function reviewRows(rules, reviewed, showAll = false) {
+function collectRuns(rules, include) {
   return (rules ?? [])
     .flatMap((rule) => (rule.runs ?? [])
-      .filter((run) => run.status !== 'running' && (showAll || !reviewed.has(run.id)))
+      .filter(include)
       .map((run) => ({ ruleName: rule.name, run })))
     .sort((a, b) => (b.run.finished_at ?? b.run.started_at) - (a.run.finished_at ?? a.run.started_at))
+}
+
+export function reviewRows(rules, reviewed, showAll = false) {
+  return collectRuns(rules, (run) => run.status !== 'running' && (showAll || !reviewed.has(run.id)))
+}
+
+export function activityRows(rules, reviewed, showAll) {
+  return showAll ? collectRuns(rules, () => true) : reviewRows(rules, reviewed)
 }
 
 export function readReviewedRuns(storage) {

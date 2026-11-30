@@ -20,10 +20,8 @@ const AndroidUpdateBadge = import.meta.env.VITE_ANDROID_DISTRIBUTION === 'github
 
 export default function AboutModal({ onClose, daemonVersion, api }) {
   const [view, setView] = useState('about')
-  useBack(true, () => {
-    if (view === 'licenses') setView('about')
-    else onClose()
-  })
+  useBack(true, onClose)
+  useBack(view === 'licenses', () => setView('about'))
   const panelRef = useRef(null)
   // Esc closes this window, never the Settings window it was opened over:
   // that one holds a layer of its own underneath this. The panel ref is empty

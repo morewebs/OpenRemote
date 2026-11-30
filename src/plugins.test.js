@@ -8,6 +8,7 @@ import {
   clashes,
   entrySource,
   entryState,
+  entriesWithSharedTitles,
   fetchedLabel,
   filterEntries,
   groupEntriesByCategory,
@@ -27,6 +28,14 @@ import {
   matchesInstalled,
   searchInstalled,
 } from './plugins.js'
+
+test('only catalog entries with a shared display title need source labels', () => {
+  const first = { name: 'runway-dev', marketplace: 'official' }
+  const second = { name: 'different-id', display_name: 'Runway  Dev', marketplace: 'community' }
+  const third = { name: 'canva', marketplace: 'official' }
+  assert.deepEqual(entriesWithSharedTitles([first, null, second, third]), new Set([first, second]))
+  assert.deepEqual(entriesWithSharedTitles(), new Set())
+})
 
 test('a plugin that runs programs itself is labelled not sandboxed', () => {
   assert.equal(notSandboxed({ runtime: 'process', powers: ['run_programs'] }), true)

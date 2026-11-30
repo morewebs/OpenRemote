@@ -5,7 +5,8 @@
 // system browser; the daemon opens it and the poll notices when it's done.
 
 import { useState } from 'react'
-import { Copy, House } from '@phosphor-icons/react'
+import { House } from '@phosphor-icons/react'
+import CloudSignInLink, { SIGN_IN_LINK_GUIDANCE } from './CloudSignInLink.jsx'
 import { useConsole } from './state/console.jsx'
 import { cloudAlert, daemonReason } from './cloud.js'
 import { isMobile } from './platform.js'
@@ -88,8 +89,10 @@ export default function CloudMode({ onBackToLocal }) {
   const [link, setLink] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
-  const { title, body } = words(cloud)
   const signingIn = cloud?.state === 'signing_in'
+  const { title, body: stateBody } = words(cloud)
+  const fallbackLink = signingIn && link
+  const body = fallbackLink ? SIGN_IN_LINK_GUIDANCE : stateBody
   // A failed click answers with the daemon's own sentence, which is often
   // the body already: the alert drops it rather than saying it twice.
   const alert = cloudAlert({ clickError: error, cloud, body, signingIn })
@@ -153,20 +156,7 @@ export default function CloudMode({ onBackToLocal }) {
           </p>
         )}
 
-        {link && (
-          <div className="cm-linkbox">
-            <span className="cm-linktext">{link}</span>
-            <button
-              type="button"
-              className="cm-back cm-copy"
-              onClick={() => navigator.clipboard?.writeText(link)}
-              title="Copy the sign-in link"
-            >
-              <Copy size={13} />
-              Copy link
-            </button>
-          </div>
-        )}
+        {fallbackLink && <CloudSignInLink key={link} link={link} />}
 
         <div className="cm-actions">
           {signingIn ? (

@@ -1,5 +1,8 @@
 # Phone pairing by QR code (Local mode)
 
+Historical LAN design. The desktop now uses [Guest pairing over the moreweb
+relay](../../guest-pairing.md). The LAN implementation remains a test fixture.
+
 Status: design, 2026-10-26. Implementation: `daemon/crates/openremote-daemon/src/pairing.rs`,
 `pairing_page.rs`, `tests/e2e_pairing.rs`, `src/pairing.js`, `src/qr.js`, `src/PairingSection.jsx`.
 

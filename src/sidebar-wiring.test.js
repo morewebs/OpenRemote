@@ -15,6 +15,12 @@ import { readFileSync } from 'node:fs'
 
 const source = readFileSync(new URL('./Sidebar.jsx', import.meta.url), 'utf8')
 
+test('an empty Pinned section only appears as a drop target for a pinnable chat', () => {
+  assert.match(source, /const canDropOnPins = !searching && draggedRow && !waitingIds\.has\(draggedRow\.id\)/)
+  assert.match(source, /\{\(pinned\.length > 0 \|\| canDropOnPins\) && \(\s*<section className="sb-pinned"/)
+  assert.match(source, /\{canDropOnPins && \(\s*<span className="sb-pin-drop-label">/)
+})
+
 test('project actions ask before unregistering', () => {
   assert.ok(
     source.includes("from './row-confirm.js'"),

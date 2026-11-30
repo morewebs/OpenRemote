@@ -284,6 +284,23 @@ jobs:
       # runs on exactly what is being shipped.
       - run: npm test
         if: steps.build.outputs.skip != '1'
+      # Run the account-free integration paths on the code being bundled,
+      # even when a tag bypassed pull-request CI. Live sign-off is separate.
+      - name: integration regression gate
+        if: steps.build.outputs.skip != '1'
+        working-directory: daemon
+        env:
+          CARGO_BUILD_JOBS: '2'
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
+        run: |
+          set -euo pipefail
+          cargo build --locked -p fixture-agent
+          cargo test --locked -p openremote-daemon --lib \
+            --test e2e_team --test e2e_browser --test e2e_plugin_runtime \
+            --test e2e_plugin_scopes --test e2e_mcp_servers --test e2e_context \
+            --test e2e_automations --test e2e_cloud_mesh --test e2e_pairing \
+            -- --test-threads=4
       - run: OR_RELEASE=1 node scripts/sync-daemon.mjs
         if: steps.build.outputs.skip != '1'
       # With the updater signing key in the secrets, the build also signs the

@@ -19,6 +19,7 @@
 //! project's chats, and a Global plugin another device installed reaches
 //! this one as news to review, never as an install.
 
+pub(crate) mod catalog;
 pub mod global;
 pub mod install;
 pub mod js;
@@ -35,7 +36,7 @@ use std::time::Duration;
 
 use openremote_core::{
     InstalledPlugin, PluginPower, PluginRuntime as Runtime, PluginScope, ProjectId, SessionId,
-    Store,
+    Store, ToolContribution,
 };
 use serde_json::{Map, Value, json};
 
@@ -356,58 +357,72 @@ impl PluginRuntime {
                     );
                     continue;
                 }
-                out.push(json!({
-                    "name": name,
-                    "description": tool.description,
-                    "inputSchema": tool.input_schema,
-                    "annotations": {
-                        "title": format!("{} ({})", tool.name, plugin.name),
-                        "readOnlyHint": tool.read_only,
-                    },
-                }));
+                out.push(tool_definition(&plugin.name, tool));
             }
         }
-        out
+        catalog::listing(out)
+    }
+
+    /// Both metadata and execution use the same enabled, scoped tool.
+    fn visible_tool(
+        &self,
+        chat: &ChatInfo,
+        name: &str,
+    ) -> Result<(Active, ToolContribution), String> {
+        let Some((plugin_name, tool_name)) = name.split_once("__") else {
+            return Err(format!("there is no plugin tool named {name}"));
+        };
+        for active in self.active(chat.workspace.as_deref()) {
+            let plugin = &active.plugin;
+            if plugin.name != plugin_name
+                || !plugin.powers.contains(&PluginPower::AgentTools)
+                || !matches!(plugin.runtime, Runtime::Process | Runtime::Wasm)
+            {
+                continue;
+            }
+            if let Some(tool) = plugin
+                .contributes
+                .tools
+                .iter()
+                .find(|t| t.name == tool_name)
+            {
+                let tool = tool.clone();
+                return Ok((active, tool));
+            }
+        }
+        Err(format!(
+            "no plugin this chat has offers {name} (it may be off, removed, for another project, or not given the power to offer agents tools)"
+        ))
+    }
+
+    pub fn describe_tool(&self, chat: &ChatInfo, arguments: &Value) -> Value {
+        let Some(name) = arguments.get("name").and_then(Value::as_str) else {
+            return error_result("plugin_tool_info needs the full plugin tool name.");
+        };
+        let cursor = match arguments.get("cursor") {
+            None => None,
+            Some(Value::String(cursor)) => Some(cursor.as_str()),
+            Some(_) => return error_result("The plugin tool cursor must be a string."),
+        };
+        match self.visible_tool(chat, name) {
+            Ok((active, tool)) => {
+                catalog::details(&tool_definition(&active.plugin.name, &tool), cursor)
+            }
+            Err(error) => error_result(&error),
+        }
     }
 
     /// Run one of a chat's plugin tools. Always answers an MCP tool
     /// result: a refusal is an error the agent reads.
     pub async fn call_tool(&self, chat: &ChatInfo, name: &str, arguments: Value) -> Value {
-        let Some((plugin_name, tool_name)) = name.split_once("__") else {
-            return error_result(&format!("there is no tool named {name}"));
-        };
-        // The same plugin the chat's listing named: the first by id that
-        // offers it, among the plugins this chat gets.
-        let found = self
-            .active(chat.workspace.as_deref())
-            .into_iter()
-            .find(|a| {
-                a.plugin.name == plugin_name
-                    && a.plugin.powers.contains(&PluginPower::AgentTools)
-                    && a.plugin
-                        .contributes
-                        .tools
-                        .iter()
-                        .any(|t| t.name == tool_name)
-            });
-        let Some(active) = found else {
-            return error_result(&format!(
-                "no plugin this chat has offers {name} (it may be off, removed, for another project, or not given the power to offer agents tools)"
-            ));
+        let (active, tool) = match self.visible_tool(chat, name) {
+            Ok(found) => found,
+            Err(error) => return error_result(&error),
         };
         let plugin = active.plugin;
         if let Err(why) = self.ready(&plugin) {
             return error_result(&why);
         }
-        let Some(tool) = plugin
-            .contributes
-            .tools
-            .iter()
-            .find(|t| t.name == tool_name)
-            .cloned()
-        else {
-            return error_result(&format!("there is no tool named {name}"));
-        };
         let time = tool
             .timeout_secs
             .map(Duration::from_secs)
@@ -692,6 +707,18 @@ impl PluginRuntime {
             _ => unreachable!("every method was matched above"),
         }
     }
+}
+
+fn tool_definition(plugin: &str, tool: &ToolContribution) -> Value {
+    json!({
+        "name": manifest::agent_tool_name(plugin, &tool.name),
+        "description": tool.description,
+        "inputSchema": tool.input_schema,
+        "annotations": {
+            "title": format!("{} ({plugin})", tool.name),
+            "readOnlyHint": tool.read_only,
+        },
+    })
 }
 
 /// A tool's answer as MCP shapes it: an MCP result passes as it is; a

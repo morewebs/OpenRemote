@@ -46,6 +46,8 @@ tar = "0.4"
 sha2 = "0.10"
 sha1 = "0.10"
 base64 = "0.22"
+ring = "0.17"
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 semver = "1"
 # WASM plugins' agent tools run inside the daemon on a small pure-Rust
 # interpreter, with fuel and memory limits so a plugin can't hang it, and
@@ -78,8 +80,6 @@ windows-sys = { version = "0.61", features = [
 tempfile = "3"
 # the moreweb stand-in the Cloud e2e suites sign in to
 fake-cloud = { path = "../fake-cloud" }
-# the frame-ceiling e2e speaks the relay's WebSocket directly, as a device
-tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 # the schedule e2e computes the machine's local HH:MM the same way the
 # engine does
 chrono = "0.4"

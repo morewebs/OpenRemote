@@ -58,7 +58,6 @@ test('Machines does not count zero devices, or hide its own row, before an answe
 
 test('Mobile asks the empty question only after an answer', () => {
   assert.match(mobile, /const \{ devices, devicesAnswered, thisDevice, cloud, connection \} = useConsole\(\)/)
-  assert.match(mobile, /devicesAnswered\s*\n\s*\? `\$\{phones\.length\}/)
   // The checking row comes before the empty row and is not the empty row.
   const checking = mobile.indexOf('<CheckingPhones />')
   const empty = mobile.indexOf('<NoPhonesYet />')

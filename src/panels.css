@@ -316,6 +316,15 @@
   font-size: 12px;
 }
 
+.pn-sign-in-link {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.pn-sign-in-link + button {
+  flex: none;
+}
+
 .pn-pick button.on {
   background: var(--bg-hover);
   color: var(--text-1);
@@ -344,133 +353,6 @@
 }
 
 .dv-check.on {
-  color: var(--text-1);
-}
-
-.af-then {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 14px;
-}
-
-/* the trigger choice: chips in a row, the time field beside them */
-.af-trigger-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-top: 6px;
-}
-
-.af-chips {
-  display: flex;
-  gap: 8px;
-}
-
-/* a picker chip in the Then grid - same anatomy as the
-   af-chip: a quiet bordered button that opens a PickerMenu */
-.af-pick,
-.af-chip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 11px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-1);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: default;
-}
-
-.af-pick:hover,
-.af-chip:hover {
-  background: var(--bg-hover);
-}
-
-/* hour and minute, as pickers - the box keeps its shape and the two halves
-   read as numbers inside it, each with the small caret that says it opens */
-.af-time {
-  display: flex;
-  align-items: center;
-  height: 34px;
-  padding: 0 4px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  color: var(--text-1);
-  color-scheme: dark;
-}
-
-.af-time button {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 28px;
-  padding: 0 2px;
-  border: 0;
-  background: transparent;
-  color: var(--text-1);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  cursor: default;
-}
-
-.af-time button:focus {
-  outline: none;
-}
-
-.af-time-colon {
-  color: var(--text-3);
-}
-
-/* the workspace field: the chosen folder as a chip, the OS dialog's
-   trigger beside it - picked, never typed */
-.af-workspace {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  margin-top: 10px;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--text-3);
-}
-
-.af-workspace-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.af-workspace-value {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.af-browse {
-  flex: none;
-  height: 34px;
-  padding: 0 11px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.af-browse:hover {
-  background: var(--bg-hover);
   color: var(--text-1);
 }
 

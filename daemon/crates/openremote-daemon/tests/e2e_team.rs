@@ -290,6 +290,191 @@ async fn the_users_limits_and_the_team_boundary_hold() {
     until_status(&daemon, &worker, &["stopped"]).await;
 }
 
+/// A depth-limited worker should get only the sibling tools it can use.
+#[tokio::test]
+async fn a_leaf_can_find_and_message_siblings_when_allowed() {
+    use std::process::Stdio;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    let daemon = start_daemon(&[]).await;
+    std::fs::write(daemon.data_dir().join("token"), &daemon.token).unwrap();
+    let ws = workspace(None);
+    let lead = chat(&daemon, "claude", &ws).await;
+    let set = call(
+        &daemon,
+        "POST",
+        "/agents/settings",
+        Some(json!({"max_depth": 1, "sideways": true})),
+    )
+    .await;
+    assert_eq!(set.status, 200, "{}", set.raw);
+    let mut workers = Vec::new();
+    for title in ["First", "Second"] {
+        let (error, text) = tool(
+            &daemon,
+            &lead,
+            "agents_spawn",
+            json!({"harness": "claude", "brief": "say hello", "title": title}),
+        )
+        .await;
+        assert!(!error, "{text}");
+        workers.push(spawned(&text));
+    }
+    let (worker, sibling) = (&workers[0], &workers[1]);
+    let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_openremote-daemon"))
+        .args(["mcp-chat", "--session", worker, "--port"])
+        .arg(daemon.addr.port().to_string())
+        .arg("--data-dir")
+        .arg(daemon.data_dir())
+        .arg("--staged")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    for (id, method, params) in [
+        (1, "initialize", json!({})),
+        (2, "tools/list", json!({})),
+        (3, "tools/call", json!({"name": "agents_list"})),
+        (
+            4,
+            "tools/call",
+            json!({"name": "agents_message", "arguments": {
+                "agent": sibling, "text": "sibling handoff"
+            }}),
+        ),
+    ] {
+        let frame = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        stdin
+            .write_all(format!("{frame}\n").as_bytes())
+            .await
+            .unwrap();
+        let line = tokio::time::timeout(std::time::Duration::from_secs(15), lines.next_line())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let reply: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(reply["id"], id, "{reply}");
+        match id {
+            2 => {
+                let names = reply["result"]["tools"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter_map(|t| {
+                        t["name"]
+                            .as_str()
+                            .filter(|name| name.starts_with("agents_"))
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(names, ["agents_list", "agents_report", "agents_message"]);
+            }
+            3 => assert!(
+                reply["result"]["content"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains(sibling),
+                "{reply}"
+            ),
+            4 => assert_ne!(reply["result"]["isError"], true, "{reply}"),
+            _ => {}
+        }
+    }
+    let events = until_count(
+        &daemon,
+        &format!("/sessions/{sibling}/events"),
+        "message.added",
+        4,
+    )
+    .await;
+    let messages = user_messages(&events);
+    assert_eq!(messages[1]["text"], "sibling handoff");
+    assert_eq!(messages[1]["origin"]["chat"], worker.as_str());
+    for action in ["agents_read", "agents_stop"] {
+        let (error, text) = tool(&daemon, worker, action, json!({"agent": sibling})).await;
+        assert!(error && text.contains("no such agent"), "{text}");
+    }
+    let set = call(
+        &daemon,
+        "POST",
+        "/agents/settings",
+        Some(json!({"sideways": false})),
+    )
+    .await;
+    assert_eq!(set.status, 200, "{}", set.raw);
+    let (error, text) = tool(
+        &daemon,
+        worker,
+        "agents_message",
+        json!({"agent": sibling, "text": "no longer allowed"}),
+    )
+    .await;
+    assert!(error && text.contains("no such agent"), "{text}");
+}
+
+#[tokio::test]
+async fn discovery_and_unsolicited_reports_are_compact_but_details_remain_available() {
+    let daemon = start_daemon(&[]).await;
+    let ws = workspace(None);
+    let lead = chat(&daemon, "claude", &ws).await;
+    let (error, catalog) = tool(&daemon, &lead, "agents_harnesses", json!({})).await;
+    assert!(
+        !error && catalog.contains("- claude") && catalog.contains("- codex"),
+        "{catalog}"
+    );
+    assert!(!catalog.contains("models:"), "{catalog}");
+    let (error, catalog) = tool(
+        &daemon,
+        &lead,
+        "agents_harnesses",
+        json!({"harness": "codex"}),
+    )
+    .await;
+    assert!(
+        !error && catalog.contains("- codex") && catalog.contains("models:"),
+        "{catalog}"
+    );
+    assert!(!catalog.contains("- claude"), "{catalog}");
+
+    let brief = format!("EARLY DATA {} final conclusion", "x".repeat(7_000));
+    let (error, result) = tool(
+        &daemon,
+        &lead,
+        "agents_spawn",
+        json!({"harness": "claude", "brief": brief, "title": "Compact worker"}),
+    )
+    .await;
+    assert!(!error, "{result}");
+    let worker = spawned(&result);
+    let events = until_count(
+        &daemon,
+        &format!("/sessions/{lead}/events"),
+        "message.added",
+        2,
+    )
+    .await;
+    let reports = user_messages(&events);
+    let report = reports[0]["text"].as_str().unwrap();
+    assert!(
+        report.chars().count() < 4_350,
+        "report was {} characters",
+        report.chars().count()
+    );
+    assert!(report.contains("final conclusion") && report.contains("agents_read"));
+    assert!(!report.contains("EARLY DATA"));
+    let (error, detail) = tool(
+        &daemon,
+        &lead,
+        "agents_read",
+        json!({"agent": worker, "tail": 1}),
+    )
+    .await;
+    assert!(!error && detail.contains("EARLY DATA") && detail.contains("final conclusion"));
+}
+
 /// OpenRemote's MCP server, as a chat's harness starts it, lists the team
 /// tools that chat can use and runs them through the daemon.
 #[tokio::test]

@@ -1,887 +1,1193 @@
-.am-presets,
-.am-run-history {
-  font-size: 12px;
-  color: var(--text-2);
-}
-
-.am-presets {
-  margin: 12px 0 18px;
-}
-
-.am-presets summary,
-.am-run-history summary {
-  cursor: pointer;
-  width: fit-content;
-}
-
-.am-preset-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.am-preset-list button {
-  display: grid;
-  gap: 4px;
-  padding: 10px 12px;
-  text-align: left;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-1);
-  font: inherit;
-  cursor: pointer;
-}
-
-.am-preset-list button:hover {
-  background: var(--bg-hover);
-}
-
-.am-preset-list button span,
-.am-run-history summary span {
-  color: var(--text-3);
-}
-
-.am-preset-list button span {
-  overflow-wrap: anywhere;
-}
-
-.am-suggestion-note {
-  margin: 6px 0 0;
-  color: var(--text-3);
-}
-
-.am-rule-title,
-.af-priorities,
-.af-pause-option {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.af-priorities {
-  flex-wrap: wrap;
-  margin: 6px 0 10px;
-}
-
-.af-priorities .af-chip.on {
-  color: var(--text-1);
-  background: var(--bg-hover);
-  outline: 1px solid currentColor;
-  outline-offset: -1px;
-}
-
-.af-pause-option {
-  font-size: 12px;
-  font-weight: 400;
-}
-
-.af-date {
-  min-width: 0;
-  max-width: 100%;
-  min-height: 30px;
-  padding: 4px 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--bg-hover);
-  color: var(--text-1);
-  font: inherit;
-}
-
-.am-priority {
-  flex: none;
-  font-size: 11px;
-  color: var(--text-2);
-}
-
-.am-run-history {
-  margin-top: 7px;
-}
-
-.am-run-history summary span {
-  margin-inline-start: 6px;
-}
-
-.am-review summary span {
-  margin-inline-start: 6px;
-  color: var(--text-3);
-}
-
-.am-review-controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin: 8px 0;
-}
-
-.am-review .dv-act[aria-pressed="true"] {
-  color: var(--text-1);
-  background: var(--bg-hover);
-}
-
-.am-review .am-run-list li {
-  padding-block: 5px;
-}
-
-.am-review-rule {
-  color: var(--text-1);
-  overflow-wrap: anywhere;
-}
-
-.am-run-list {
-  margin: 6px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.am-run-list li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  min-height: 24px;
-  border-top: 1px solid var(--line);
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-}
-
-.am-run-status {
-  color: var(--text-2);
-}
-
-.am-run-status--completed {
-  color: var(--green);
-}
-
-/* automations - compact rule rows: name + one dim line at rest,
-   actions revealed on hover, a real switch for enabled state */
-
-.am-section {
-  margin: 30px 0 10px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-2);
-}
-
-.am-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: min(640px, 100%);
-}
-
-.am-row {
-  padding: 10px 12px;
-  border-radius: 10px;
-}
-
-.am-row:hover {
-  background: var(--bg-hover);
-}
-
-.am-row-main {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.am-text {
+/* Automations workspace: a schedule ledger with one shared reading width. */
+.automations {
   flex: 1;
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+  color-scheme: dark;
+  container: automations / inline-size;
 }
 
-.am-name {
-  overflow: hidden;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--text-1);
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.am-workspace {
+  width: min(100% - 64px, 960px);
+  margin-inline: auto;
+  padding-block: 34px 48px;
 }
 
-.am-row.off .am-name {
-  color: var(--text-2);
-}
-
-.am-sub {
-  margin-top: 2px;
-  overflow: hidden;
-  font-size: 12.5px;
-  color: var(--text-3);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-/* actions sit quiet until the row is hovered or focused */
-.am-row-actions {
-  display: flex;
-  gap: 2px;
-  opacity: 0;
-  transition: opacity 0.12s ease;
-}
-
-.am-row:hover .am-row-actions,
-.am-row:focus-within .am-row-actions {
-  opacity: 1;
-}
-
-.am-act {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--text-3);
-  font: inherit;
-  cursor: pointer;
-}
-
-.am-act:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--text-1);
-}
-
-.am-act:disabled {
-  cursor: default;
-  background: transparent;
-  color: var(--text-3);
-  opacity: 0.4;
-}
-
-/* the switch: green when on, knob slides; carries the row's state
-   without a word of text */
-.am-switch {
-  position: relative;
-  flex: none;
-  width: 30px;
-  height: 18px;
-  padding: 0;
-  border: 0;
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.1);
-  cursor: pointer;
-  transition: background 0.15s ease;
-}
-
-.am-switch:hover {
-  background: rgba(255, 255, 255, 0.16);
-}
-
-.am-switch.on {
-  background: var(--green);
-}
-
-.am-switch.on:hover {
-  background: #5ec294;
-}
-
-.am-knob {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--text-1);
-  transition: transform 0.15s ease;
-}
-
-.am-switch.on .am-knob {
-  transform: translateX(12px);
-  background: #0a0c0f;
-}
-
-/* starters are templates, not rules - lighter than rule rows, and an
-   added starter quiets down to a dim "Added" */
-.am-starter .am-name {
-  font-weight: 500;
-}
-
-.am-starter.added .am-name {
-  color: var(--text-2);
-}
-
-.am-add {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-  height: 28px;
-  padding: 0 11px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: transparent;
-  color: var(--text-2);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.am-add:hover {
-  background: var(--bg-hover);
-  color: var(--text-1);
-}
-
-.am-added {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex: none;
-  font-size: 12px;
-  color: var(--text-3);
-}
-
-.am-note {
-  margin: 7px 0 0;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--accent);
-}
-
-/* The switch, its knob and a row's hover actions settle for either switch:
-   the system preference and the in-app setting are one rule, written twice,
-   so a person who never touched the toggle is honoured too. */
-@media (prefers-reduced-motion: reduce) {
-  .am-knob,
-  .am-switch,
-  .am-row-actions {
-    transition: none;
-  }
-}
-
-html[data-reduce-motion] .am-knob,
-html[data-reduce-motion] .am-switch,
-html[data-reduce-motion] .am-row-actions {
-  transition: none;
-}
-
-/* ── automation form modal ── */
-
-.af-modal {
-  width: 560px;
-}
-
-.af-head {
-  margin-bottom: 4px;
-}
-
-.af-head-right {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-/* the name is the form's headline: borderless, title-weight. The
-   rules sit on the input itself - styling only the wrapping label
-   left the input at the browser's own defaults. */
-.af-name,
-.af-name input {
-  display: block;
-  width: 100%;
-  padding: 8px 0 2px;
-  border: 0;
-  outline: none;
-  background: none;
-  color: var(--text-1);
-  font-family: inherit;
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-.af-name::placeholder,
-.af-name input::placeholder {
-  color: var(--text-3);
-  font-weight: 500;
-}
-
-.af-section {
-  margin: 20px 0 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-2);
-}
-
-/* When: labeled fields side by side, parameters swap with the kind */
-.af-when {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: flex-end;
-}
-
-.af-field--kind {
-  width: 190px;
-}
-
-.af-field--branch,
-.af-field--time {
-  width: 128px;
-}
-
-.af-field--project {
-  width: 150px;
-}
-
-.af-field {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-}
-
-.af-label {
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--text-3);
-}
-
-.af-chip {
+.am-head,
+.am-toolbar,
+.am-machine,
+.am-review-controls,
+.am-modal-head,
+.af-foot-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  height: 34px;
-  padding: 0 11px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-1);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  text-align: left;
-  white-space: nowrap;
-  cursor: default;
+  gap: 12px;
 }
 
-.af-chip:hover {
-  background: var(--bg-hover);
-}
-
-.af-chip svg {
-  flex: none;
-  color: var(--text-3);
-}
-
-.af-input {
-  height: 34px;
-  padding: 0 11px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-1);
-  font: inherit;
-  font-size: 13px;
-  outline: none;
-}
-
-.af-input:focus,
-.af-task:focus {
-  border-color: rgba(255, 255, 255, 0.18);
-}
-
-/* the trigger in one plain sentence - the source of truth the fields edit */
-.af-preview {
-  margin: 10px 0 0;
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--text-3);
-}
-
-/* Then: labeled 2x2 */
-.af-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-}
-
-.af-task {
-  display: block;
-  width: 100%;
-  min-height: 96px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: transparent;
-  color: var(--text-1);
-  font: inherit;
-  font-size: 13.5px;
-  line-height: 1.5;
-  resize: vertical;
-  outline: none;
-}
-
-.af-task::placeholder {
-  color: var(--text-3);
-}
-
-/* footer: right-aligned actions; dv-connect is full-width by default,
-   restrained to content width inside the footer */
-.af-foot {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 20px;
-}
-
-.af-foot .dv-act {
-  width: auto;
-  justify-content: center;
-  margin-top: 0;
-}
-
-/* slice-4 additions */
-
-.am-rule {
-  padding: 12px 0;
-}
-
-.am-rule-main {
-  display: flex;
+.am-head {
   align-items: flex-start;
-  gap: 16px;
+  gap: 18px;
 }
 
-.am-rule-body {
-  flex: 1;
-  min-width: 0;
+.am-head h1,
+.am-modal-head h2 {
+  margin: 0;
+  color: var(--text-1);
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: -0.035em;
 }
 
-.am-line {
-  margin-top: 3px;
-  color: var(--text-3);
-  font-size: 12.5px;
+.am-head p,
+.am-modal-head p,
+.am-activity-head p {
+  margin: 7px 0 0;
+  color: var(--text-2);
   line-height: 1.45;
 }
 
-.am-actions {
-  display: flex;
+.am-button {
+  display: inline-flex;
+  justify-content: center;
   align-items: center;
-  gap: 4px;
   flex: none;
-}
-
-.am-icon {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 7px;
+  gap: 7px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
   background: transparent;
-  color: var(--text-3);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.2;
   cursor: pointer;
 }
 
-/* A pointer on a disabled control promises a click that will not happen: the
-   Run icon sits disabled on every paused rule, and every row's actions are
-   dead while one of them is in flight. It has to look it. */
-.am-icon:disabled {
-  cursor: default;
-  opacity: 0.4;
+.am-button svg,
+.am-alert svg,
+.am-rule-note svg,
+.am-upcoming-icon {
+  flex: none;
 }
 
+.am-button:hover:not(:disabled),
 .am-icon:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text-1);
 }
 
-/* The rule row's remove confirm is not a row of its own: the trash is replaced
-   in place by the danger button, the way the endpoint and MCP panes ask (see
-   .pn-btn--danger in panels.css). */
-
-.am-starter {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+.am-button:disabled {
+  cursor: default;
+  opacity: 0.47;
 }
 
-.am-starter > div {
-  flex: 1;
+.am-button--primary {
+  min-height: 36px;
+  padding-inline: 13px;
+  border-color: transparent;
+  background: var(--text-1);
+  color: var(--bg-app);
+}
+
+.am-button--primary:hover:not(:disabled) {
+  background: white;
+  color: var(--bg-app);
+}
+
+.am-tabs {
+  display: flex;
+  gap: 22px;
+  margin-block: 18px 22px;
+  border-bottom: 1px solid var(--line);
+}
+
+.am-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 42px;
+  padding: 0 2px;
+  margin-bottom: -1px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.am-tabs button:hover,
+.am-tabs button[aria-selected="true"] {
+  color: var(--text-1);
+}
+
+.am-tabs button[aria-selected="true"] {
+  border-bottom-color: var(--accent);
+}
+
+.am-tab-count,
+.am-review-filters button span {
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: var(--bg-active);
+  color: var(--text-2);
+  font-size: 10px;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.am-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-side);
+}
+
+.am-upcoming {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  padding: 17px 18px;
+}
+
+.am-upcoming-icon {
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+.am-upcoming > div {
+  display: grid;
+  justify-items: start;
+  gap: 3px;
   min-width: 0;
 }
 
-.am-hook {
-  display: block;
-  margin-top: 3px;
-  overflow: hidden;
-  font-family: var(--font-mono, 'Geist Mono', ui-monospace, Consolas, monospace);
-  font-size: 11px;
-  color: var(--text-3);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.am-error {
-  margin: 12px 0 0;
+.am-caption,
+.am-upcoming-time,
+.am-totals dt,
+.am-count,
+.am-timing-last {
+  color: var(--text-2);
   font-size: 12px;
-  color: var(--accent);
 }
 
-.af-when-note,
-.af-error {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: var(--text-3);
+.am-upcoming strong,
+.am-upcoming-name {
+  color: var(--text-1);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.35;
 }
 
-.af-error {
-  color: var(--accent);
-}
-
-/* The page fills the pane so the pill dock, sticky at its own bottom,
-   parks at the bottom of the screen - not under the last starter.
-   Same gutters as the other views (.panel/.devices) and the same
-   scrollbar-gutter, so the centered pill dock stays optically centered
-   whether the pane scrolls or not. */
-.automations {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  padding: 28px 40px 28px;
-  overflow-y: auto;
-  scrollbar-gutter: stable both-edges;
-}
-
-/* The title and its action sit on one row, inside the same column as
-   the rules - a full-width header strands the button at the far edge. */
-.automations .dv-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  width: min(640px, 100%);
-}
-
-.automations .dv-head .dv-act {
-  flex: none;
-  margin-top: 2px;
-  white-space: nowrap;
-}
-
-/* Rules stay in their column. A row that spans the whole
-   window strands its action at the far edge. */
-.am-list,
-.am-empty {
-  width: min(640px, 100%);
-}
-
-/* The list's search sits in the same column as the rules, so the field's
-   edges line up with theirs; the count is a line under it, quiet enough to
-   read as a fact about the list rather than a new heading. */
-.am-toolbar {
+.am-upcoming-name {
   display: flex;
   align-items: center;
-  gap: 12px;
-  width: min(640px, 100%);
-  margin-top: 14px;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.am-upcoming-name svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.am-upcoming-name:hover span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.am-upcoming-time::first-letter,
+.am-timing-last::first-letter {
+  text-transform: uppercase;
+}
+
+.am-totals {
+  display: flex;
+  align-items: stretch;
+  margin: 0;
+}
+
+.am-totals > div {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  min-width: 86px;
+  padding: 12px 16px;
+  border-inline-start: 1px solid var(--line);
+}
+
+.am-totals dd {
+  margin: 0;
+  color: var(--text-1);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+}
+
+.am-totals > div:first-child dd {
+  color: var(--green);
+}
+
+.am-toolbar {
+  margin-block: 24px 7px;
+}
+
+.am-toolbar h2,
+.am-activity-head h2 {
+  margin: 0;
+  color: var(--text-1);
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.am-count {
+  margin-inline-start: 5px;
+  font-weight: 450;
 }
 
 .am-search {
   position: relative;
   display: flex;
-  flex: 1;
   align-items: center;
-  min-width: 180px;
+  flex: 0 1 255px;
+  min-width: 0;
 }
 
-.am-search-icon {
+.am-search > svg {
   position: absolute;
   left: 10px;
-  color: var(--text-3);
+  color: var(--text-2);
   pointer-events: none;
 }
 
 .am-search-input {
   width: 100%;
+  min-width: 0;
   height: 34px;
-  padding: 0 30px 0 32px;
+  padding: 0 32px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12px;
+}
+
+.am-search-input::placeholder,
+.af-name input::placeholder,
+.af-task::placeholder,
+.am-starter-section textarea::placeholder {
+  color: var(--text-2);
+}
+
+.am-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.am-search .am-search-clear {
+  position: absolute;
+  right: 4px;
+  width: 26px;
+  height: 26px;
+}
+
+.am-list {
+  --am-columns: minmax(0, 1fr) minmax(125px, 0.42fr) 100px;
+}
+
+.am-columns,
+.am-rule-main {
+  display: grid;
+  grid-template-columns: var(--am-columns);
+  align-items: center;
+  gap: 14px;
+}
+
+.am-columns {
+  padding-block: 10px;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.am-columns > :first-child {
+  padding-inline-start: 22px;
+}
+
+.am-ledger,
+.am-run-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.am-rule {
+  padding-block: 11px;
+  border-top: 1px solid var(--line);
+}
+
+.am-rule:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.am-rule-disclosure {
+  display: grid;
+  grid-template-columns: 13px 35px minmax(0, 1fr);
+  align-items: center;
+  gap: 9px;
+  padding: 3px 0;
+  min-width: 0;
+  min-height: 42px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.am-rule-disclosure:hover .am-name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.am-rule-caret {
+  color: var(--text-2);
+}
+
+.am-rule-disclosure[aria-expanded="true"] .am-rule-caret {
+  transform: rotate(90deg);
+  color: var(--accent);
+}
+
+.am-trigger-icon {
+  display: grid;
+  place-items: center;
+  width: 35px;
+  height: 35px;
+  border-radius: 9px;
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+
+.am-rule-body,
+.am-timing {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.am-name {
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.am-rule-meta,
+.am-run-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 10px;
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.am-rule-meta > span + span,
+.am-run-meta > :not(:first-child) {
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: 9px;
+}
+
+.am-timing-main,
+.am-upcoming-time {
+  display: block;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.am-timing-main {
+  color: var(--text-1);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.am-timing-main[data-tone="active"],
+.am-run-status[data-status="completed"] {
+  color: var(--green);
+}
+
+.am-timing-main[data-tone="warn"] {
+  color: var(--accent);
+}
+
+.am-timing-last {
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.am-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.am-run {
+  min-width: 93px;
+}
+
+.am-rule-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 7px 0 0 22px;
+  color: var(--accent);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.am-action-error {
+  color: var(--red);
+}
+
+.am-rule-detail {
+  margin: 10px 0 1px 22px;
+  padding: 14px 16px;
+  border-inline-start: 2px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  background: var(--bg-side);
+}
+
+.am-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: 14px 24px;
+}
+
+.am-rule-detail h3,
+.am-starter-section h3 {
+  margin: 0 0 6px;
+  color: var(--text-1);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.am-task,
+.am-destination,
+.am-webhook p,
+.am-run-history > p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.am-task {
+  max-height: 190px;
+  overflow: auto;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.am-destination {
+  display: grid;
+  gap: 4px;
+}
+
+.am-webhook,
+.am-run-history {
+  margin-top: 15px;
+}
+
+.am-webhook p {
+  margin-block: 8px 4px;
+}
+
+.am-hook {
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-app);
+  color: var(--text-1);
+  font: 11px var(--font-mono);
+}
+
+.am-detail-actions,
+.am-run-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.am-detail-actions {
+  margin-top: 14px;
+}
+
+.am-remove {
+  margin-inline-start: auto;
+  color: var(--text-2);
+}
+
+.am-remove:hover:not(:disabled),
+.am-remove--armed {
+  color: var(--red);
+}
+
+.am-remove--armed {
+  border-color: color-mix(in srgb, var(--red) 35%, transparent);
+}
+
+.am-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 48px 20px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  text-align: center;
+}
+
+.am-empty > svg {
+  color: var(--accent);
+}
+
+.am-empty h2,
+.am-empty h3 {
+  margin: 0;
+  color: var(--text-1);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.am-empty p,
+.am-search-empty {
+  margin: 0;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.am-empty .am-button {
+  margin-top: 3px;
+}
+
+.am-search-empty {
+  padding-block: 20px;
+  overflow-wrap: anywhere;
+}
+
+.am-loading {
+  margin-block: 48px;
+}
+
+.am-alert,
+.am-machine {
+  margin: 0 0 15px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.am-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--red);
+}
+
+.am-machine {
+  flex-wrap: wrap;
+  margin-block: 14px 0;
+}
+
+.am-machine-text {
+  margin: 0;
+}
+
+/* Shared run rows, with room for review controls only in the full log. */
+.am-activity-head p {
+  font-size: 12.5px;
+}
+
+.am-review-controls {
+  flex-wrap: wrap;
+  margin-block: 16px 13px;
+}
+
+.am-review-filters {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.am-review-filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.am-review-filters button[aria-pressed="true"],
+.am-review-filters button:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.am-run-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(100px, 0.55fr) 30px;
+  align-items: center;
+  gap: 7px 12px;
+  padding-block: 7px;
+  border-top: 1px solid var(--line);
+}
+
+.am-run-list--global .am-run-row {
+  grid-template-columns: minmax(0, 1fr) minmax(105px, 0.45fr) minmax(145px, auto);
+  min-height: 58px;
+  padding-block: 8px;
+}
+
+.am-run-info {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.am-run-status,
+.am-reviewed {
+  color: var(--text-2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.am-run-status::before {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 6px 2px 0;
+  border-radius: 50%;
+  background: currentColor;
+  content: '';
+}
+
+.am-run-status[data-status="running"] {
+  color: var(--accent);
+}
+
+.am-run-status[data-status="failed"] {
+  color: var(--red);
+}
+
+.am-run-actions {
+  justify-content: flex-end;
+}
+
+.am-reviewed {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* The two dialogs keep their title and primary action outside the scroll area. */
+.dv-modal:is(.af-modal, .am-starter-modal) {
+  display: flex;
+  flex-direction: column;
+  width: 600px;
+  max-height: min(90dvh, 790px, 100%);
+  overflow: hidden;
+  padding: 0;
+}
+
+.dv-modal.am-starter-modal {
+  width: 540px;
+}
+
+.am-modal-head {
+  flex: none;
+  align-items: flex-start;
+  padding: 17px 20px 15px;
+  border-bottom: 1px solid var(--line);
+}
+
+.am-modal-head h2 {
+  font-size: 20px;
+}
+
+.am-modal-head p {
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.am-modal-head .dv-modal-close {
+  flex: none;
+  color: var(--text-2);
+}
+
+.am-modal-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 15px 20px 20px;
+}
+
+.am-starter-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.am-starter-row:hover {
+  background: var(--bg-hover);
+}
+
+.am-starter-row > span {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.am-starter-row small,
+.am-starter-notice,
+.am-suggestions p {
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.am-starter-row > svg,
+.am-starter-section h3 svg,
+.af-section h3 svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.am-starter-blank {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  min-height: 56px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg-hover);
+}
+
+.am-starter-blank:hover {
+  background: var(--bg-active);
+}
+
+.am-starter-section,
+.am-suggestions,
+.af-section,
+.af-advanced {
+  margin-top: 15px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.am-starter-section h3,
+.af-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 9px;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.am-starter-section form {
+  display: grid;
+  justify-items: end;
+  gap: 7px;
+}
+
+.am-starter-section textarea,
+.af-name input,
+.af-task,
+.af-date {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--bg-app);
   color: var(--text-1);
   font: inherit;
   font-size: 12.5px;
-  outline: none;
-  transition: border-color 120ms ease;
+  line-height: 1.5;
 }
 
-.am-search-input::placeholder {
-  color: var(--text-3);
+.am-starter-section textarea,
+.af-task {
+  resize: vertical;
 }
 
-.am-search-input:focus {
-  border-color: rgba(255, 255, 255, 0.28);
-}
-
-.am-search-clear {
-  position: absolute;
-  top: 50%;
-  right: 6px;
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-3);
-  line-height: 0;
-  cursor: default;
-  transform: translateY(-50%);
-}
-
-.am-search-clear:hover {
-  background: var(--bg-hover);
-  color: var(--text-1);
-}
-
-.am-count {
-  flex: none;
+.am-starter-notice {
+  justify-self: start;
   margin: 0;
-  font-size: 12.5px;
-  color: var(--text-3);
+}
+
+.am-suggestions summary,
+.af-advanced summary {
+  width: fit-content;
+  min-height: 24px;
+  border-radius: 4px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.am-suggestions p {
+  margin: 3px 0;
+}
+
+.af-name,
+.af-then-cell,
+.af-advanced-body {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+}
+
+.af-name span,
+.af-label {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.af-name input {
+  font-size: 14px;
+}
+
+.af-trigger-row,
+.af-chips,
+.af-priorities,
+.af-pause-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.af-chips {
+  width: 100%;
+}
+
+.af-then {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.af-modal .af-pick,
+.af-modal .af-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.af-modal .af-chip {
+  justify-content: center;
+  width: auto;
+}
+
+.af-modal .af-chip[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.af-modal .af-pick:hover,
+.af-modal .af-chip:hover {
+  background: var(--bg-hover);
+}
+
+.af-modal .af-pick > span:not(.brand-mark-box) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .am-search-input {
-    transition: none;
-  }
-}
-
-html[data-reduce-motion] .am-search-input {
-  transition: none;
-}
-
-.am-empty {
-  margin: 16px 0 0;
-  font-size: 13.5px;
-  line-height: 1.5;
-  color: var(--text-3);
-}
-
-/* An empty page should not park the composer in a void at the bottom of
-   the window. It sits in the same column as the title, just under the copy. */
-.automations .pill-dock {
-  align-self: flex-start;
-  width: min(640px, 100%);
-  margin-top: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.am-starters {
-  margin-top: 36px;
-}
-
-.am-starters-title {
-  margin-bottom: 12px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-2);
-}
-
-.am-starter {
-  padding: 12px 0;
-}
-
-.am-starter .am-line {
-  margin-top: 3px;
-  line-height: 1.4;
-}
-
-/* phone width: rules stack their actions, the form fills the sheet. */
-@media (max-width: 639px) {
-  .automations {
-    padding: 28px 20px 28px;
-  }
-
-  .automations .dv-head {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .automations .dv-head .dv-act {
-    margin-top: 16px;
-  }
-
-  .am-starter {
-    align-items: flex-start;
-    padding: 14px 0;
-  }
-
-  .am-add,
-  .am-added {
-    margin-top: 2px;
-  }
-
-  .am-rule-main {
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .pill-dock {
-    width: calc(100% - 32px);
-  }
-}
-
-/* When no machine is online the list cannot fire, and the view says so once,
-   above the rules: the same 1px line and the same two text tiers as every
-   other quiet row here, no fill and no new colour. The button is the row's
-   one action - it points at Machines (the self row that makes this computer
-   a machine) or at the account when signing in is what would bring one. The
-   rules below stay exactly as they were. */
-.am-machine {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: min(640px, 100%);
-  margin-top: 14px;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
-
-.am-machine-text {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: var(--text-2);
-}
-
-.am-machine-act {
+.af-modal .af-pick svg,
+.af-modal .af-pick .brand-mark-box {
   flex: none;
-  padding: 3px 10px;
-  border: 1px solid rgba(122, 92, 255, 0.45);
-  border-radius: 9999px;
-  background: transparent;
-  color: var(--accent);
-  font: inherit;
-  font-size: 12px;
-  cursor: default;
 }
 
-.am-machine-act:hover {
+.af-time {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: 3px;
+  min-height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+.af-time button {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  min-height: 28px;
+  padding-inline: 5px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-1);
+  font: 12px var(--font-mono);
+  cursor: pointer;
+}
+
+.af-time button:hover {
   background: var(--bg-hover);
 }
 
-@media (max-width: 639px) {
-  .am-machine {
+.af-time-colon {
+  color: var(--text-2);
+}
+
+.af-date {
+  width: auto;
+  max-width: 100%;
+  min-height: 34px;
+  color-scheme: dark;
+}
+
+.af-loading {
+  margin-top: 8px;
+}
+
+.af-task {
+  display: block;
+  min-height: 90px;
+}
+
+.af-advanced-body {
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.af-pause-option {
+  min-height: 26px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.af-pause-option input {
+  accent-color: var(--accent);
+}
+
+.af-when-note,
+.af-error,
+.af-validation {
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.af-error {
+  color: var(--red);
+}
+
+.af-foot {
+  flex: none;
+  padding: 10px 20px 13px;
+  border-top: 1px solid var(--line);
+}
+
+.af-foot-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.af-foot > p {
+  margin: 0 0 7px;
+}
+
+.af-validation {
+  flex: 1 1 125px;
+  margin: 0;
+}
+
+.automations :is(button, input, textarea, summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-motion]) .am-rule-caret {
+    transition: transform 110ms var(--motion-out);
+  }
+}
+
+@container automations (max-width: 570px) {
+  .am-workspace {
+    width: calc(100% - 30px);
+    padding-block: 24px 36px;
+  }
+
+  .am-columns {
+    display: none;
+  }
+
+  .am-toolbar {
+    margin-bottom: 11px;
+  }
+
+  .am-rule-main {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 7px 10px;
+  }
+
+  .am-rule-disclosure {
+    grid-column: 1 / -1;
+  }
+
+  .am-timing {
+    grid-column: 1;
+    margin-inline-start: 22px;
+  }
+
+  .am-detail-grid,
+  .am-run-list--global .am-run-row,
+  .am-run-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .am-detail-grid > div:first-child,
+  .am-detail-grid > div:last-child,
+  .am-run-row .am-run-info {
+    grid-column: 1 / -1;
+  }
+
+  .am-rule-detail .am-remove {
+    margin-inline-start: 0;
+  }
+}
+
+@container automations (max-width: 460px) {
+  .am-overview {
+    grid-template-columns: 1fr;
+  }
+
+  .am-totals > div {
+    flex: 1;
+    min-width: 0;
+    padding-block: 8px;
+    border-top: 1px solid var(--line);
+  }
+
+  .am-totals > div:first-child {
+    border-inline-start: none;
+  }
+}
+
+@container automations (max-width: 360px) {
+  .am-head {
     flex-wrap: wrap;
+  }
+
+  .am-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .am-search {
+    flex-basis: 100%;
+  }
+
+  .am-rule-detail {
+    margin-inline-start: 0;
+    padding-inline: 10px;
+  }
+}
+
+@media (pointer: coarse) {
+  .am-button,
+  .am-icon,
+  .am-tabs button,
+  .am-review-filters button,
+  .af-modal .af-pick,
+  .af-modal .af-chip {
+    min-height: 44px;
   }
 }

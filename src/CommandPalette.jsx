@@ -23,7 +23,6 @@ import {
   Globe,
   HardDrives,
   Keyboard,
-  Lightning,
   MagnifyingGlass,
   PencilSimple,
   Play,
@@ -93,7 +92,7 @@ import './keyboard.css'
 
 const VIEW_ICONS = {
   'view-settings': <Gear size={16} weight="duotone" />,
-  'view-automations': <Lightning size={16} weight="duotone" />,
+  'view-automations': <Repeat size={16} />,
   'view-plugins': <PuzzlePiece size={16} weight="duotone" />,
   'view-machines': <HardDrives size={16} weight="duotone" />,
   'view-account': <UserCircle size={16} weight="duotone" />,

@@ -1,54 +1,66 @@
-// Dedicated modal showing manifest details, runtime facts, requested powers,
-// and install/update actions for a catalog or installed plugin.
-
+// Catalog overview. The next dialog reads the plugin before asking for approval.
 import { useRef } from 'react'
-import { ArrowSquareOut, Warning, X } from '@phosphor-icons/react'
+import { ArrowRight, ArrowSquareOut, CaretDown, Shield, Warning, X } from '@phosphor-icons/react'
 import PluginIcon from './PluginIcon.jsx'
-import {
-  CLAUDE_PART_LABEL,
-  POWER_LABEL,
-  POWER_SHORT,
-  RUNTIME_LABEL,
-  pluginTitle,
-  entryState,
-  notSandboxed,
-} from './plugins.js'
+import { CLAUDE_PART_LABEL, POWER_LABEL, RUNTIME_LABEL, entryState, notSandboxed, pluginTitle } from './plugins.js'
 import { openExternal, webLink } from './platform.js'
 import { useDialog } from './dialog-focus.js'
 import './devices.css'
 import './plugins.css'
 
+function TechnicalDetails({ entry, technicalId }) {
+  const facts = [
+    ['Marketplace', entry.marketplace],
+    ['Source', entry.from || (!entry.marketplace && entry.source_kind)],
+    ['Runtime', RUNTIME_LABEL[entry.runtime] ?? entry.runtime],
+    ['Includes', entry.claude_parts?.map((part) => CLAUDE_PART_LABEL[part] ?? part).join(', ')],
+    ['Version', entry.version],
+    ['Plugin ID', technicalId],
+  ].filter(([, value]) => value)
+
+  if (!facts.length) return null
+  return (
+    <details className="pg-detail-technical">
+      <summary tabIndex={0}>
+        Technical details
+        <CaretDown size={14} aria-hidden="true" />
+      </summary>
+      <dl>
+        {facts.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd className={label === 'Source' || label === 'Plugin ID' ? 'pv' : undefined}>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  )
+}
+
 export function PluginDetailModal({ entry, onClose, onInstall }) {
   const panelRef = useRef(null)
-  const handleClose = () => {
-    onClose?.()
-  }
-
-  const handleInstall = () => {
-    onInstall?.(entry)
-    onClose?.()
-  }
-
-  // A detail sheet with no entry renders nothing, and holds nothing: an Esc
-  // there belongs to whatever is underneath. When it does open, the family's
-  // shared plumbing takes over (focus in, Tab kept inside, the app inert
-  // behind, focus back on the opener).
+  const handleClose = () => onClose?.()
   useDialog(panelRef, handleClose, { open: Boolean(entry) })
 
   if (!entry) return null
 
-  const displayName = pluginTitle(entry.display_name ?? entry.name ?? '')
+  const displayName = pluginTitle(entry.display_name ?? entry.name ?? '') || 'Plugin details'
   const technicalId = entry.id ?? entry.name ?? ''
   const state = entryState(entry)
+  const canReview = state === 'available' || state === 'update'
   const isNotSandboxed = Boolean(entry.not_sandboxed) || notSandboxed(entry)
-  const fromSource = entry.from || entry.marketplace || entry.source_kind
-  // The catalog says where its homepage is; the button only exists when
-  // that is a web page, since anything else would be handed to the
-  // system's handler for that scheme.
+  const AccessIcon = isNotSandboxed ? Warning : Shield
   const homepage = webLink(entry.homepage)
 
+  const review = () => {
+    onInstall?.(entry)
+    handleClose()
+  }
+
   return (
-    <div className="dv-modal-backdrop" onClick={handleClose}>
+    <div className="dv-modal-backdrop" onMouseDown={(e) => {
+      if (e.target === e.currentTarget) handleClose()
+    }}>
       <div
         className="dv-modal pg-detail-modal"
         ref={panelRef}
@@ -56,157 +68,63 @@ export function PluginDetailModal({ entry, onClose, onInstall }) {
         role="dialog"
         aria-modal="true"
         aria-label={displayName}
-        onClick={(e) => e.stopPropagation()}
       >
-        <div className="dv-modal-head pg-detail-modal-head">
-          <div className="pg-detail-modal-header-main">
-            <PluginIcon
-              name={displayName}
-              id={technicalId}
-              category={entry.category}
-              size={40}
-            />
-            <div className="pg-detail-modal-header-info">
-              <div className="pg-detail-modal-title-row">
-                <h2 className="dv-modal-title pg-details-name">{displayName}</h2>
-              </div>
-            </div>
+        <header className="pg-detail-header">
+          <PluginIcon name={displayName} id={technicalId} category={entry.category} size={46} />
+          <div className="pg-detail-identity">
+            <h2>{displayName}</h2>
+            {entry.author && <p>By {entry.author}</p>}
           </div>
-          <button
-            type="button"
-            className="dv-modal-close"
-            onClick={handleClose}
-            title="Close"
-            aria-label="Close"
-          >
-            <X size={14} weight="bold" />
+          <button type="button" className="dv-modal-close" onClick={handleClose} title="Close" aria-label="Close">
+            <X size={16} />
           </button>
-        </div>
+        </header>
 
-        <div className="pg-detail-modal-body">
-          {entry.description && (
-            <p className="pg-details-desc">{entry.description}</p>
-          )}
-
-          <div className="pg-review">
-            {technicalId && (
-              <div className="pg-review-row">
-                <span className="pg-review-label">Id</span>
-                <span className="pg-details-id pv">{technicalId}</span>
-              </div>
-            )}
-            {entry.version && (
-              <div className="pg-review-row">
-                <span className="pg-review-label">Version</span>
-                <span>{entry.version}</span>
-              </div>
-            )}
-            {entry.author && (
-              <div className="pg-review-row">
-                <span className="pg-review-label">By</span>
-                <span>{entry.author}</span>
-              </div>
-            )}
-            {fromSource && (
-              <div className="pg-review-row">
-                <span className="pg-review-label">From</span>
-                <span className="pg-wrap pv">{fromSource}</span>
-              </div>
-            )}
-            {entry.runtime && (
-              <div className="pg-review-row">
-                <span className="pg-review-label">Runs as</span>
-                <span>{RUNTIME_LABEL[entry.runtime] ?? entry.runtime}</span>
-              </div>
-            )}
-            {entry.claude_parts?.length > 0 && (
-              <div className="pg-review-row">
-                <span className="pg-review-label">Carries</span>
-                <span>
-                  {entry.claude_parts
-                    .map((p) => CLAUDE_PART_LABEL[p] ?? p)
-                    .join(', ')}
-                </span>
-              </div>
-            )}
-            <div className="pg-review-row">
-              <span className="pg-review-label">It may</span>
+        <div className="pg-detail-body">
+          {entry.description && <p className="pg-detail-description">{entry.description}</p>}
+          <section className="pg-detail-access" data-warning={isNotSandboxed || undefined} aria-label="Permissions">
+            <AccessIcon className="pg-detail-access-icon" size={19} aria-hidden="true" />
+            <div>
+              <h3>Permissions</h3>
+              {isNotSandboxed && <p className="pg-detail-warning">Runs as you, outside the sandbox.</p>}
               {entry.powers == null ? (
-                <span className="pg-muted">Shown when you review it</span>
-              ) : entry.powers.length ? (
+                <p>{canReview
+                  ? 'You can check what this plugin requests before you approve it.'
+                  : 'This catalog does not list this plugin’s permissions.'}</p>
+              ) : entry.powers.length > 0 ? (
                 <ul className="pg-powers">
-                  {entry.powers.map((w) => (
-                    <li key={w}>{POWER_LABEL[w] ?? w}</li>
-                  ))}
+                  {entry.powers.map((power) => <li key={power}>{POWER_LABEL[power] ?? power}</li>)}
                 </ul>
               ) : (
-                <span>Nothing extra: no programs, chats, network or microphone</span>
+                <p>No extra permissions declared.</p>
               )}
             </div>
-          </div>
+          </section>
 
-          {isNotSandboxed && (
-            <div className="pg-facts">
-              <span className="pg-chip pg-warn">
-                <Warning size={13} weight="bold" />
-                Runs as you, not sandboxed
-              </span>
-              {(entry.powers ?? [])
-                .filter((w) => w !== 'run_programs')
-                .map((w) => (
-                  <span key={w} className="pg-chip">
-                    {POWER_SHORT[w] ?? w}
-                  </span>
-                ))}
-            </div>
-          )}
+          <TechnicalDetails entry={entry} technicalId={technicalId} />
+          {state === 'unavailable' && entry.why_not && <p className="pg-detail-unavailable">{entry.why_not}</p>}
+        </div>
 
+        <footer className="pg-detail-footer">
           {homepage && (
-            <div className="pg-detail-modal-homepage">
-              <button
-                type="button"
-                className="pn-btn pg-homepage-btn"
-                title={homepage}
-                onClick={() => openExternal(homepage).catch(() => {})}
-              >
-                <ArrowSquareOut size={14} />
-                <span>Homepage</span>
+            <button type="button" className="dv-act pg-detail-website" title={homepage} onClick={() => openExternal(homepage).catch(() => {})}>
+              Website
+              <ArrowSquareOut size={14} aria-hidden="true" />
+            </button>
+          )}
+          <div className="pg-detail-next">
+            {canReview ? (
+              <button type="button" className="dv-act pg-detail-primary" onClick={review}>
+                {state === 'update' ? 'Review update' : 'Review install'}
+                <ArrowRight size={14} aria-hidden="true" />
               </button>
-            </div>
-          )}
-
-          {entry.why_not && (
-            <p className="pg-sub pg-why-not">
-              OpenRemote can&apos;t install it: {entry.why_not}.
-            </p>
-          )}
-        </div>
-
-        <div className="pg-review-actions pg-detail-modal-foot">
-          <button type="button" className="pn-btn" onClick={handleClose}>
-            Close
-          </button>
-          {state === 'available' && (
-            <button type="button" className="dv-act" onClick={handleInstall}>
-              Install
-            </button>
-          )}
-          {state === 'update' && (
-            <button type="button" className="dv-act" onClick={handleInstall}>
-              Update
-            </button>
-          )}
-          {state === 'installed' && (
-            <button type="button" className="pn-btn" disabled>
-              Installed
-            </button>
-          )}
-          {state === 'unavailable' && (
-            <button type="button" className="pn-btn" disabled>
-              Can&apos;t install
-            </button>
-          )}
-        </div>
+            ) : (
+              <span className="pg-detail-status" data-installed={state === 'installed' || undefined}>
+                {state === 'installed' ? 'Installed' : 'Can’t install'}
+              </span>
+            )}
+          </div>
+        </footer>
       </div>
     </div>
   )

@@ -25,17 +25,10 @@ the project's own map.
   device's keys, the registry client, the relay link, the Noise mesh);
   `fake-cloud` is moreweb's contract in memory for the e2e suites and for
   trying Cloud locally (`cargo run -p fake-cloud` prints the env to use).
-- `daemon/crates/openremote-daemon/src/pairing.rs` and `pairing_page.rs` -
-  Local-mode phone pairing. While a pairing code is live or a phone is
-  paired, the daemon opens a second socket: this machine's own LAN address
-  (never 0.0.0.0), one of six fixed ports, and a router of four routes
-  (counted as the four `route` calls in `pairing.rs`, `routes()`): the page
-  the QR code opens, the code exchange, one read-only home route for the
-  phone's own token, and a 204 favicon. Nothing else is served there, and
-  the socket closes when no code is live and no phone is paired. The
-  console side is `src/pairing.js`, `src/qr.js` and
-  `src/PairingSection.jsx`; the design note is
-  `docs/superpowers/specs/2026-10-26-qr-pairing-design.md`.
+- Guest pairing: `daemon/crates/openremote-daemon/src/guest.rs` and
+  `src/PairingSection.jsx`. Read `docs/guest-pairing.md` before changing
+  guest permissions, relay transport, or rollout. The desktop uses this
+  outbound relay path, not the legacy LAN fixture in `pairing.rs`.
 - `scripts/` - design instrumentation (fps, latency, clearance), `dev-app.mjs`
   (the dev shell under its own bundle identity), `smoke.mjs` (the one gate that
   reads the running console's real DOM: it drives the dev app over its DevTools
@@ -169,11 +162,10 @@ an old process is still alive; find it before re-running).
 - View state: `STATIC_VIEWS` in App.jsx is the route list. A stale hash
   or stored history falls back to New chat - new views must be added
   there or they never resolve.
-- Mobile is both halves of the phone story, and they do not depend on each
-  other: a phone pairs by QR code over the local network with no account
-  (the socket above, `src/PairingSection.jsx`), and a phone signed in to
-  the account lists the synced chats and can drive a machine. Pairing
-  works while Cloud says the user is signed out.
+- Mobile separates the two ways a phone connects. A guest uses a QR code
+  over the moreweb relay without signing in and sees only the desktop's
+  read-only guest view. A phone signed in to Cloud lists synced chats and
+  can drive a machine.
 - The phone's built-in browser is a Kotlin plugin in the Android app
   (`src-tauri/gen/android/.../browser/`): each tab a native WebView laid
   over `src/BrowserPhone.jsx`, reached only from Rust

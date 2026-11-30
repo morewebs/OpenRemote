@@ -4,10 +4,11 @@
 // was given. Marketplaces: where Discover's plugins come from. MCP servers
 // set up by hand live in Settings, under MCP servers.
 
-import { useState } from 'react'
-import { MagnifyingGlass, X } from '@phosphor-icons/react'
+import { useId, useState } from 'react'
+import { MagnifyingGlass, Plus, X } from '@phosphor-icons/react'
 import { useConsole } from './state/console.jsx'
 import { HarnessMark } from './brand-marks.jsx'
+import LoadingIndicator from './LoadingIndicator.jsx'
 import InstallPluginModal from './InstallPluginModal.jsx'
 import PluginDiscover from './PluginDiscover.jsx'
 import PluginIcon from './PluginIcon.jsx'
@@ -44,10 +45,14 @@ const TABS = [
 
 export default function PluginsView() {
   const [tab, setTab] = useState('discover')
+  const [toolbarHost, setToolbarHost] = useState(null)
+  const tabGroup = useId()
+  const tabId = (id) => `${tabGroup}-tab-${id}`
+  const panelId = (id) => `${tabGroup}-panel-${id}`
   // What the Install dialog is open for: a Discover entry, or a direct
   // install (folder, git repo, archive).
   const [installing, setInstalling] = useState(null)
-  const { pluginsError, marketplacesError, refreshPlugins, refreshMarketplaces } = useConsole()
+  const { pluginCatalogPending, pluginsError, marketplacesError, refreshPlugins, refreshMarketplaces } = useConsole()
 
   // One field carries both refreshes (the state layer's), so the row must not
   // name one of them: a failure on the marketplace side used to read as a
@@ -72,37 +77,57 @@ export default function PluginsView() {
         ? 'Could not refresh the plugins, so the installed list may be out of date.'
         : 'Could not refresh the marketplaces, so Discover may be missing plugins.'
 
+  const onTabKey = (event) => {
+    const index = TABS.findIndex((item) => item.id === tab)
+    const next = {
+      ArrowLeft: (index + TABS.length - 1) % TABS.length,
+      ArrowRight: (index + 1) % TABS.length,
+      Home: 0,
+      End: TABS.length - 1,
+    }[event.key]
+    if (!Number.isInteger(next)) return
+    event.preventDefault()
+    setTab(TABS[next].id)
+    event.currentTarget.querySelectorAll('[role="tab"]')[next]?.focus()
+  }
+
   return (
     <div className="panel pg-panel">
-      <header className="dv-head pn-head pg-head">
+      <header className="pg-head">
         <div>
           <h1 className="dv-title">Plugins</h1>
           <p className="dv-meta">
-            The Apps OpenRemote drives, and the plugins you add.
+            Browse plugins and manage what’s installed.
           </p>
         </div>
         {/* The dialog's own title, so the door and the panel agree: the dialog
             behind this button takes a folder, a git repo or an archive, and
             naming all three here would list what its tabs already say. */}
-        <button type="button" className="dv-act" onClick={() => setInstalling({ entry: null })}>
+        <button type="button" className="dv-act pg-install-action" onClick={() => setInstalling({ entry: null })}>
+          <Plus size={15} aria-hidden="true" />
           Install a plugin
         </button>
       </header>
 
-      <div className="pg-tabs" data-tab={tab} role="tablist" aria-label="Plugins">
-        <span className="pg-tabs-thumb" aria-hidden="true" />
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.id}
-            className={tab === t.id ? 'pg-tab on' : 'pg-tab'}
-            onClick={() => setTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div className="pg-navigation">
+        <div className="pg-tabs" role="tablist" aria-label="Plugins" onKeyDown={onTabKey}>
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              id={tabId(t.id)}
+              type="button"
+              role="tab"
+              className="pg-tab"
+              aria-selected={tab === t.id}
+              aria-controls={panelId(t.id)}
+              tabIndex={tab === t.id ? 0 : -1}
+              onClick={() => setTab(t.id)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <div className="pg-toolbar-slot" ref={setToolbarHost} />
       </div>
 
       {(pluginsError || marketplacesError) && (
@@ -118,22 +143,26 @@ export default function PluginsView() {
           its search, its two filters and its expanded sections are view
           state the user typed, and going to Installed to check something
           and coming back used to empty all of it. */}
-      <div className="pg-stage" hidden={tab !== 'discover'}>
-        <PluginDiscover onInstall={(entry) => setInstalling({ entry })} />
+      <div className="pg-stage" hidden={tab !== 'discover'} role="tabpanel" id={panelId('discover')} aria-labelledby={tabId('discover')}>
+        {pluginCatalogPending ? <LoadingIndicator label="Loading plugins and marketplaces" /> : (
+          <PluginDiscover
+            onInstall={(entry) => setInstalling({ entry })}
+            toolbarHost={toolbarHost}
+            active={tab === 'discover'}
+          />
+        )}
       </div>
-      {tab === 'installed' && (
-        <div className="pg-stage">
+      <div className="pg-stage" hidden={tab !== 'installed'} role="tabpanel" id={panelId('installed')} aria-labelledby={tabId('installed')}>
+        {tab === 'installed' && (pluginCatalogPending ? <LoadingIndicator label="Loading installed plugins" /> : (
           <InstalledPlugins
             onUpdate={(entry) => setInstalling({ entry })}
             onReview={(source) => setInstalling({ source })}
           />
-        </div>
-      )}
-      {tab === 'marketplaces' && (
-        <div className="pg-stage">
-          <PluginMarketplaces />
-        </div>
-      )}
+        ))}
+      </div>
+      <div className="pg-stage" hidden={tab !== 'marketplaces'} role="tabpanel" id={panelId('marketplaces')} aria-labelledby={tabId('marketplaces')}>
+        {tab === 'marketplaces' && (pluginCatalogPending ? <LoadingIndicator label="Loading marketplaces" /> : <PluginMarketplaces />)}
+      </div>
 
       {installing && (
         <InstallPluginModal entry={installing.entry} source={installing.source} onClose={() => setInstalling(null)} />

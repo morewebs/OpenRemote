@@ -1,6 +1,4 @@
-/* The screen for a daemon that is not there yet, or did not start. Quiet
-   on purpose: no animation to watch, one thing to read and one button to
-   press. */
+/* Startup is just the indicator. The diagnostic panel belongs to failures. */
 
 .ds {
   flex: 1;
@@ -20,6 +18,23 @@
   background: rgba(255, 255, 255, 0.03);
   display: flex;
   flex-direction: column;
+  gap: 13px;
+}
+
+.ds-panel[data-pending] {
+  align-items: center;
+  gap: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.ds-panel[data-pending] .ds-link {
+  align-self: center;
+}
+
+.ds-diagnostic {
+  display: grid;
   gap: 13px;
 }
 

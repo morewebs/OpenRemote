@@ -1,8 +1,7 @@
 // A small QR encoder: byte mode, error correction level M, versions 1 to 7.
 //
-// OpenRemote pairs a phone by drawing one QR code: a LAN URL such as
-// `http://192.168.1.42:47823/#K7QM2XTB9R`, which is at most about 37
-// characters, so version 3 fits it and versions 1 to 7 leave room to spare.
+// The default moreweb guest link fits in a version 7 symbol. A longer
+// self-hosted link can be copied as a URL instead.
 // Neither lockfile carries an encoder and adding a dependency is not an
 // option, so this module is the encoder.
 //

@@ -208,6 +208,13 @@ test('the quiet zone is not counted in the matrix', () => {
   for (const row of rows) for (const module of row) assert.equal(typeof module, 'boolean')
 })
 
+test('the public relay pairing URL fits and scans unchanged', () => {
+  const url = `https://api.moreweb.space/v1/openremote/g/${'A'.repeat(22)}#${'A'.repeat(43)}`
+  const read = decode(url)
+  assert.equal(read.text, url)
+  assert.equal(read.version, 7)
+})
+
 test('every version 1 to 7 round trips at its capacity edge', () => {
   const capacities = { 1: 14, 2: 26, 3: 42, 4: 62, 5: 84, 6: 106, 7: 122 }
   for (const [version, capacity] of Object.entries(capacities)) {

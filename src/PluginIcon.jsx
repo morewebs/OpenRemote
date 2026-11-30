@@ -94,8 +94,9 @@ const CATEGORY_ICONS = {
 export default function PluginIcon({ name, id, category, size = 36 }) {
   const categoryKey = (category ?? '').trim().toLowerCase()
   const categoryIcon = Object.hasOwn(CATEGORY_ICONS, categoryKey) ? CATEGORY_ICONS[categoryKey] : PuzzlePiece
-  const Mark = resolvePluginMark(PLUGIN_MARKS, id, name) ?? categoryIcon
-  const glyphSize = Math.max(14, Math.round(size * 0.58))
+  const brandMark = resolvePluginMark(PLUGIN_MARKS, id, name)
+  const Mark = brandMark ?? categoryIcon
+  const glyphSize = Math.max(14, Math.round(size * (brandMark ? 0.67 : 0.58)))
 
   let graphic
   if (typeof Mark === 'string') {
@@ -111,12 +112,13 @@ export default function PluginIcon({ name, id, category, size = 36 }) {
   }
 
   return (
-    <div
+    <span
       className="pg-icon-tile"
+      data-fallback={!brandMark || undefined}
       style={{ width: size, height: size }}
       aria-hidden="true"
     >
       {graphic}
-    </div>
+    </span>
   )
 }

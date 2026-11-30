@@ -6,6 +6,7 @@
 // itself.
 
 import { useConsole } from './state/console.jsx'
+import LoadingIndicator from './LoadingIndicator.jsx'
 import { harnessName } from './harness-names.js'
 import {
   createdPerDay,
@@ -59,11 +60,9 @@ export default function MetricsView() {
       <header className="dv-head">
         <div>
           <h1 className="dv-title">Metrics</h1>
-          <p className="dv-meta">
-            {sessionsAnswered
-              ? `${list.length} ${list.length === 1 ? 'chat' : 'chats'} on record`
-              : 'Reading the record…'}
-          </p>
+          {sessionsAnswered && (
+            <p className="dv-meta">{list.length} {list.length === 1 ? 'chat' : 'chats'} on record</p>
+          )}
         </div>
       </header>
 
@@ -71,7 +70,7 @@ export default function MetricsView() {
           only made once the record has answered: a cold start would otherwise
           say the user has never run a chat. */}
       {!sessionsAnswered ? (
-        <p className="pn-empty">Reading the record…</p>
+        <LoadingIndicator label="Loading metrics" />
       ) : list.length === 0 ? (
         <p className="pn-empty">No chats on record yet. Start one - it shows up here.</p>
       ) : (

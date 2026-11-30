@@ -12,21 +12,18 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { X } from '@phosphor-icons/react'
+import LoadingIndicator from './LoadingIndicator.jsx'
+import PluginIcon from './PluginIcon.jsx'
+import PluginInstallReview from './PluginInstallReview.jsx'
 import { useConsole } from './state/console.jsx'
 import { canPickFolder, pickFile, pickFolder } from './pick-folder.js'
 import {
-  CLAUDE_PART_LABEL,
-  POWER_LABEL,
-  RUNTIME_LABEL,
-  SCOPE_HINT,
-  SCOPE_LABEL,
-  contributionLines,
   defaultScope,
   entrySource,
   installFailedNote,
+  pluginTitle,
   sourceRequest,
 } from './plugins.js'
-import { projectName } from './projects.js'
 import { checkSource } from './form-checks.js'
 import { errorCopy } from './error-copy.js'
 import { useDialog } from './dialog-focus.js'
@@ -49,6 +46,7 @@ export default function InstallPluginModal({ onClose, entry = null, source = nul
   const sourceProblem = checkSource(kind, value)
   const [sourceTouched, setSourceTouched] = useState(false)
   const [busy, setBusy] = useState(Boolean(entry || source))
+  const inFlight = useRef(false)
   const [staged, setStaged] = useState(null)
   // Who it is for, chosen in the review: a scope, and a project for the
   // two project scopes.
@@ -85,7 +83,9 @@ export default function InstallPluginModal({ onClose, entry = null, source = nul
     // is out would stage a second copy and leave the first one's id lost, so
     // the guard lives here, where the key path and the button both arrive,
     // rather than only on the button.
-    if (busy) return
+    // The initial loading UI does not mean a request has already started.
+    if (inFlight.current) return
+    inFlight.current = true
     setBusy(true)
     setError(null)
     try {
@@ -101,6 +101,7 @@ export default function InstallPluginModal({ onClose, entry = null, source = nul
     } catch (err) {
       setError(errorCopy(err))
     } finally {
+      inFlight.current = false
       setBusy(false)
     }
   }
@@ -115,6 +116,8 @@ export default function InstallPluginModal({ onClose, entry = null, source = nul
   const forProject = scope === 'project' || scope === 'project_local'
 
   const install = async () => {
+    if (inFlight.current) return
+    inFlight.current = true
     setBusy(true)
     setError(null)
     try {
@@ -127,8 +130,10 @@ export default function InstallPluginModal({ onClose, entry = null, source = nul
       // review closes and the screen behind it reads the source once
       // more. Its value is still in state, so that is one press.
       setStaged(null)
-      setBusy(false)
       setError(installFailedNote(errorCopy(err)))
+    } finally {
+      inFlight.current = false
+      setBusy(false)
     }
   }
 
@@ -139,13 +144,10 @@ export default function InstallPluginModal({ onClose, entry = null, source = nul
 
   const manifest = staged?.manifest
   const name = entry?.display_name ?? entry?.name ?? source?.name ?? manifest?.name
-  const adds = contributionLines(manifest?.contributes)
-  const scopes = staged?.scopes ?? ['machine']
   const updating = staged?.replaces != null
-  const newPowers = staged?.new_powers ?? []
-  const fromMarketplace = staged && staged.marketplace !== 'local'
+  const marketplace = staged?.marketplace === 'local' ? null : staged?.marketplace
   const title = manifest
-    ? `${updating ? 'Update' : 'Install'} ${manifest.name}?`
+    ? `${updating ? 'Update' : 'Install'} ${pluginTitle(manifest.name)}?`
     : needsCommand
       ? 'Run this command?'
       : entry || source
@@ -171,16 +173,28 @@ export default function InstallPluginModal({ onClose, entry = null, source = nul
       }}
     >
       <div
-        className="dv-modal dv-modal--form"
+        className={manifest ? 'dv-modal dv-modal--form pg-install-review' : 'dv-modal dv-modal--form'}
         ref={panelRef}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        aria-busy={busy || undefined}
         aria-label={title}
       >
-        <div className="dv-modal-head">
-          <h2 className="dv-modal-title">{title}</h2>
+        <div className={manifest ? 'pg-detail-header' : 'dv-modal-head'}>
+          {manifest ? (
+            <>
+              <PluginIcon name={manifest.name} id={entry?.id} category={entry?.category} size={46} />
+              <div className="pg-detail-identity">
+                <h2>{title}</h2>
+                {(manifest.version || marketplace) && (
+                  <p className="pg-install-meta">
+                    {manifest.version && <span>Version {manifest.version}</span>}
+                    {marketplace && <span>{marketplace}</span>}
+                  </p>
+                )}
+              </div>
+            </>
+          ) : <h2 className="dv-modal-title">{title}</h2>}
           <button
             className="dv-modal-close"
             onClick={close}
@@ -193,162 +207,32 @@ export default function InstallPluginModal({ onClose, entry = null, source = nul
         </div>
 
         {busy && (
-          <p className="pg-note" role="status">
-            This dialog can close once this step is done.
-          </p>
+          <LoadingIndicator
+            label={manifest ? (updating ? 'Updating the plugin' : 'Installing the plugin')
+              : needsCommand ? 'Running the plugin preparation command' : 'Reading the plugin for review'}
+          />
         )}
 
         {manifest ? (
           <>
-            <p className="dv-modal-hint">
-              {manifest.version ? `Version ${manifest.version}. ` : ''}
-              {manifest.description ?? ''}
-            </p>
-            {updating && (
-              <p className="pg-note">
-                {staged.replaces
-                  ? `This replaces version ${staged.replaces}, the one you have now.`
-                  : 'This replaces the copy you have now.'}
-              </p>
-            )}
-            {newPowers.length > 0 && (
-              <p className="pg-warn-block">
-                This version asks for more than the one you have: {newPowers.map((w) => POWER_LABEL[w] ?? w).join(', ').toLowerCase()}.
-              </p>
-            )}
-            <div className="pg-review">
-              {fromMarketplace && (
-                <div className="pg-review-row">
-                  <span className="pg-review-label">From</span>
-                  <span>{staged.marketplace}</span>
-                </div>
-              )}
-              <div className="pg-review-row">
-                <span className="pg-review-label">Runs as</span>
-                <span>
-                  {RUNTIME_LABEL[manifest.runtime] ?? manifest.runtime}
-                  {manifest.entry && <code className="pg-command pg-review-sub pv">{manifest.entry}</code>}
-                </span>
-              </div>
-              {adds.length > 0 && (
-                <div className="pg-review-row">
-                  <span className="pg-review-label">Adds</span>
-                  <ul className="pg-powers">
-                    {adds.map((line) => (
-                      <li key={line}>{line}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {manifest.claude_parts.length > 0 && (
-                <div className="pg-review-row">
-                  <span className="pg-review-label">Carries</span>
-                  <span>{manifest.claude_parts.map((p) => CLAUDE_PART_LABEL[p] ?? p).join(', ')}</span>
-                </div>
-              )}
-              <div className="pg-review-row">
-                <span className="pg-review-label">It may</span>
-                {manifest.powers.length ? (
-                  <ul className="pg-powers">
-                    {manifest.powers.map((w) => (
-                      <li key={w}>
-                        {POWER_LABEL[w] ?? w}
-                        {newPowers.includes(w) && <span className="pg-new">new</span>}
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <span>Nothing extra: no programs, chats, network or microphone</span>
-                )}
-              </div>
-              {manifest.adapted?.length > 0 && (
-                <div className="pg-review-row">
-                  <span className="pg-review-label">Adapted</span>
-                  <span>
-                    <span className="pg-review-lead">Written for another app&apos;s plugin layout.</span>
-                    <ul className="pg-powers">
-                      {manifest.adapted.map((note) => (
-                        <li key={note}>{note}.</li>
-                      ))}
-                    </ul>
-                  </span>
-                </div>
-              )}
-              {manifest.left_out?.length > 0 && (
-                <div className="pg-review-row">
-                  <span className="pg-review-label">Left out</span>
-                  <ul className="pg-powers">
-                    {manifest.left_out.map((note) => (
-                      <li key={note}>{note}.</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {staged.command && (
-                <div className="pg-review-row">
-                  <span className="pg-review-label">Built with</span>
-                  <span>
-                    <code className="pg-command pv">{staged.command.command}</code>
-                    <span className="pg-review-sub">Runs again each time a Claude chat starts.</span>
-                  </span>
-                </div>
-              )}
-            </div>
-            <div className="pg-review-row pg-scope">
-              <span className="pg-review-label">For</span>
-              <div>
-                <div className="pn-pick" role="radiogroup" aria-label="Who it is for">
-                  {scopes.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      role="radio"
-                      aria-checked={s === scope}
-                      className={s === scope ? 'on' : ''}
-                      onClick={() => setScope(s)}
-                    >
-                      <span className="pn-pick-name">{SCOPE_LABEL[s] ?? s}</span>
-                    </button>
-                  ))}
-                </div>
-                <span className="pg-review-sub">{SCOPE_HINT[scope]}</span>
-                {forProject &&
-                  ((projects ?? []).length ? (
-                    <div className="pn-pick pg-scope-projects" role="radiogroup" aria-label="Which project">
-                      {projects.map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={p.id === project}
-                          className={p.id === project ? 'on' : ''}
-                          onClick={() => setProject(p.id)}
-                        >
-                          <span className="pn-pick-name">{projectName(p)}</span>
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <span className="pg-review-sub">Add a project first: there is none on this computer yet.</span>
-                  ))}
-              </div>
-            </div>
-            {manifest.not_sandboxed && (
-              <p className="pg-warn-block">
-                Runs as you, not sandboxed. It runs programs with your account&apos;s rights, and no
-                operating system lets OpenRemote fence that in. Install it only if you trust where
-                it came from.
-              </p>
-            )}
-            {error && <p className="pn-error">{error}</p>}
-            <div className="pg-review-actions">
-              <button type="button" className="pn-btn" onClick={close} disabled={busy}>
+            <PluginInstallReview
+              staged={staged}
+              scope={scope}
+              project={project}
+              projects={projects}
+              onScope={setScope}
+              onProject={setProject}
+              busy={busy}
+              error={error}
+            />
+            <footer className="pg-detail-footer pg-install-footer">
+              <button type="button" className="dv-act" onClick={close} disabled={busy}>
                 Cancel
               </button>
-              <button type="button" className="dv-act" onClick={install} disabled={busy || (forProject && !project)}>
-                {busy ? (updating ? 'Updating…' : 'Installing…') : updating ? 'Update' : 'Install'}
+              <button type="button" className="dv-act pg-detail-primary" onClick={install} disabled={busy || (forProject && !project)}>
+                {busy ? (updating ? 'Updating…' : 'Installing…') : updating ? 'Update plugin' : 'Install plugin'}
               </button>
-            </div>
+            </footer>
           </>
         ) : needsCommand ? (
           <>
@@ -374,9 +258,7 @@ export default function InstallPluginModal({ onClose, entry = null, source = nul
           </>
         ) : entry || source ? (
           <>
-            <p className="dv-modal-hint">
-              {busy ? `Fetching ${name} to read what it asks for…` : 'Nothing is installed until you have seen what it asks for.'}
-            </p>
+            {!busy && <p className="dv-modal-hint">Nothing is installed until you have seen what it asks for.</p>}
             {error && <p className="pn-error">{error}</p>}
             {!busy && (
               <div className="pg-review-actions">

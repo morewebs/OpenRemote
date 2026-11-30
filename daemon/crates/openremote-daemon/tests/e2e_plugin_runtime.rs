@@ -145,6 +145,124 @@ fn process_plugin() -> tempfile::TempDir {
 }
 
 #[tokio::test]
+async fn large_catalogs_keep_direct_tool_names_and_offer_scoped_schema_lookup() {
+    use std::process::Stdio;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    let daemon = start_daemon(&[]).await;
+    std::fs::write(daemon.data_dir().join("token"), &daemon.token).unwrap();
+    let (chat, _workspace) = new_chat(&daemon, "catalog").await;
+    let folder = process_plugin();
+    let path = folder.path().join("openremote.json");
+    let mut manifest: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let schema = json!({
+        "type": "object", "required": ["text"],
+        "properties": {"text": {"type": "string", "description": "x".repeat(900)}}
+    });
+    let tools: Vec<_> = (0..8)
+        .map(|i| {
+            json!({
+                "name": if i == 0 { "echo".to_string() } else { format!("echo{i}") },
+                "description": "Echo a message",
+                "input_schema": schema,
+                "read_only": i == 0,
+            })
+        })
+        .collect();
+    manifest["contributes"] = json!({"tools": tools});
+    for idx in 0..4 {
+        let name = format!("catalog{idx}");
+        manifest["name"] = json!(name);
+        std::fs::write(&path, manifest.to_string()).unwrap();
+        install(&daemon, folder.path(), &name).await;
+    }
+
+    for staged in [false, true] {
+        let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_openremote-daemon"));
+        cmd.args(["mcp-chat", "--session", &chat, "--port"])
+            .arg(daemon.addr.port().to_string())
+            .arg("--data-dir")
+            .arg(daemon.data_dir());
+        if staged {
+            cmd.arg("--staged");
+        }
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let mut rpc = async |id, method, params| -> Value {
+            let msg = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+            stdin
+                .write_all(format!("{msg}\n").as_bytes())
+                .await
+                .unwrap();
+            let line = tokio::time::timeout(std::time::Duration::from_secs(15), lines.next_line())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            let reply: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(reply["id"], id, "{reply}");
+            reply["result"].clone()
+        };
+        rpc(1, "initialize", json!({})).await;
+        let listed = rpc(2, "tools/list", json!({})).await;
+        let tools = listed["tools"].as_array().unwrap();
+        let plugins: Vec<_> = tools
+            .iter()
+            .filter(|t| t["name"].as_str().unwrap().starts_with("catalog"))
+            .collect();
+        assert_eq!(plugins.len(), 32);
+        assert!(serde_json::to_vec(&plugins).unwrap().len() < 8_000);
+        let echo = plugins
+            .iter()
+            .find(|t| t["name"] == "catalog3__echo")
+            .unwrap();
+        assert_eq!(echo["annotations"]["readOnlyHint"], true);
+        assert!(echo["inputSchema"].get("required").is_none());
+        assert!(tools.iter().any(|t| t["name"] == "plugin_tool_info"));
+
+        let detail = rpc(
+            3,
+            "tools/call",
+            json!({
+                "name": "plugin_tool_info", "arguments": {"name": "catalog3__echo"}
+            }),
+        )
+        .await;
+        let detail: Value = serde_json::from_str(&text(&detail)).unwrap();
+        assert_eq!(detail["inputSchema"], schema);
+        assert_eq!(detail["name"], "catalog3__echo");
+        let called = rpc(
+            4,
+            "tools/call",
+            json!({
+                "name": "catalog3__echo", "arguments": {"text": "direct"}
+            }),
+        )
+        .await;
+        assert_ne!(called["isError"], true, "{called}");
+        assert!(text(&called).contains("direct"), "{called}");
+    }
+    let off = call(
+        &daemon,
+        "POST",
+        "/plugins/catalog3@local/enabled",
+        Some(json!({"request_id": "catalog3-disable", "enabled": false})),
+    )
+    .await;
+    assert_eq!(off.status, 200, "{}", off.raw);
+    for name in ["plugin_tool_info", "catalog3__echo"] {
+        let refused = tool(&daemon, &chat, name, json!({"name": "catalog3__echo"})).await;
+        assert_eq!(refused["isError"], true, "{refused}");
+    }
+}
+
+#[tokio::test]
 async fn a_process_plugins_tools_run_in_its_program_with_only_the_approved_powers() {
     let daemon = start_daemon(&[]).await;
     let folder = process_plugin();

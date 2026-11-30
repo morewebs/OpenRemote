@@ -53,7 +53,7 @@ impl Tool {
     fn offered(&self, offer: Offer) -> bool {
         match self.group {
             Group::Spawn => offer.spawn,
-            Group::Manage => offer.manage,
+            Group::Manage => offer.manage || (offer.sideways && works_with_siblings(self.name)),
             Group::Report => offer.report,
         }
     }
@@ -70,14 +70,14 @@ fn agent_prop() -> Value {
 pub const TOOLS: &[Tool] = &[
     Tool {
         name: "agents_harnesses",
-        description: "List the agent tools installed on this computer that you can start a worker on: each one's id and name, the models and effort levels it offers, and the permission its workers run with. Read it before agents_spawn.",
+        description: "List Apps and permissions available to workers. Pass a harness id for its model and effort catalog.",
         reads: true,
         group: Group::Spawn,
-        schema: || object(json!({}), &[]),
+        schema: || object(json!({"harness": {"type": "string"}}), &[]),
     },
     Tool {
         name: "agents_spawn",
-        description: "Start a worker: another chat, on any installed harness, working on your brief while you carry on. Returns at once with its id; its final message comes back to you as its report (agents_wait waits for it). Only for work the user wants in parallel or that splits into parts touching different files, never for small things you can do yourself. Workers share your folder and know only the brief: make it self-contained (goal, files, limits, what to report).",
+        description: "Start a worker for an independent task in your shared folder. Give a self-contained brief (goal, files, limits, deliverable); it has no conversation history. Returns its id. Its final reply comes back as a report.",
         reads: false,
         group: Group::Spawn,
         schema: || {
@@ -97,7 +97,7 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "agents_list",
-        description: "List your team: the chat that started you (if one did), the workers you started and theirs - each with its id, harness, title, state (working, waiting for you, idle, failed or stopped) and when it last reported.",
+        description: "List team members you can work with: ids, Apps and status. Includes siblings when allowed.",
         reads: true,
         group: Group::Manage,
         schema: || object(json!({}), &[]),
@@ -146,7 +146,7 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "agents_message",
-        description: "Message one of your workers: queued for the end of its turn (at once if it is idle), or with mode steer, into the turn running now. It reads as from you, not the user.",
+        description: "Message a worker or permitted sibling. Queues by default; steer delivers during its current turn.",
         reads: false,
         group: Group::Manage,
         schema: || {
@@ -187,6 +187,11 @@ pub fn manages(name: &str) -> bool {
         .any(|t| t.name == name && t.group == Group::Manage)
 }
 
+/// Sibling messaging does not grant control of or read access to siblings.
+pub fn works_with_siblings(name: &str) -> bool {
+    matches!(name, "agents_list" | "agents_message")
+}
+
 /// The tools a chat is offered, as MCP lists them.
 pub fn listing(offer: Offer) -> Vec<Value> {
     TOOLS
@@ -225,7 +230,10 @@ pub async fn call(
             .ok_or_else(|| format!("{name} needs \"{key}\""))
     };
     let answer: Result<String, String> = match name {
-        "agents_harnesses" => supervisor.team_harnesses(caller).await,
+        "agents_harnesses" => {
+            let harness = text_arg(args, "harness");
+            supervisor.team_harnesses(caller, harness.as_deref()).await
+        }
         "agents_spawn" => {
             let request = SpawnRequest {
                 harness: text_arg(args, "harness").unwrap_or_default(),
@@ -381,16 +389,15 @@ mod tests {
         let lead = names(Offer {
             spawn: true,
             manage: true,
-            report: false,
+            ..Offer::default()
         });
         assert!(lead.contains(&"agents_spawn".to_string()));
         assert!(!lead.contains(&"agents_report".to_string()));
         // A worker at the bottom of a team can only report up.
         assert_eq!(
             names(Offer {
-                spawn: false,
-                manage: false,
-                report: true
+                report: true,
+                ..Offer::default()
             }),
             ["agents_report"]
         );

@@ -261,6 +261,9 @@ async fn call_tool(
     } else {
         body.arguments
     };
+    if body.name == super::catalog::INFO_TOOL {
+        return Json(app.plugin_runtime.describe_tool(&chat, &arguments)).into_response();
+    }
     Json(
         app.plugin_runtime
             .call_tool(&chat, &body.name, arguments)

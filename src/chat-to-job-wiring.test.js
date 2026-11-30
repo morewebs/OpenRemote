@@ -54,7 +54,7 @@ test('the Automations view collects a staged draft, or hears one while it is ope
   assert.match(view, /if \(waiting\) open\(waiting\)/)
   assert.match(view, /return onJobRequest\(open\)/)
   // The draft opens the existing rule editor; nothing saves on the way in.
-  assert.match(view, /const open = \(draft\) => setEditing\(draft\)/)
+  assert.match(view, /const open = \(draft\) => \{\s*setStarting\(false\)\s*setEditing\(draft\)/)
 })
 
 test('the editor knows it is drafting from a chat, and leaves the schedule alone', () => {

@@ -99,7 +99,10 @@ export function createMockBackend() {
         projects = projects.filter(p => p.id !== path.split('/')[2])
         return reply(res, { ok: true })
       }
-      if (path === '/machines') return reply(res, [{ id: 'preview-desktop', name: 'Preview desktop', platform: 'windows', online: true, harnesses }])
+      if (path === '/machines') return reply(res, [{
+        machine: { id: 'preview-desktop', name: 'Preview desktop', platform: 'windows', status: 'online', this_machine: true },
+        harnesses, sessions: [], presence: [], installable: [],
+      }])
       if (path === '/cloud') return reply(res, scenario === 'cloud'
         ? { state: 'online', device: { id: 'preview-desktop', name: 'Preview desktop', kind: 'machine' }, account: { name: 'Alex', email: 'alex@example.test' } }
         : { state: 'signed-out' })
@@ -127,7 +130,7 @@ export function createMockBackend() {
         if (method === 'POST') Object.assign(agentSettings, body)
         return reply(res, agentSettings)
       }
-      if (path === '/pairing/phones') return reply(res, { phones: [] })
+      if (path === '/pairing/phones') return reply(res, { phones: [], invite_active: false, relay_online: false })
       const match = path.match(/^\/sessions\/([^/]+)(?:\/(.*))?$/)
       if (match) {
         const [, id, action] = match

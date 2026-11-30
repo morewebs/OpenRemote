@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs'
 const source = (file) => readFileSync(new URL(`./${file}`, import.meta.url), 'utf8')
 const palette = source('CommandPalette.jsx')
 const view = source('AutomationsView.jsx')
+const row = source('AutomationRule.jsx')
 const rules = source('rule-run.js')
 
 test('the palette has a Rules group, under Actions, only while a view can run one', () => {
@@ -78,36 +79,23 @@ test('the module keeps the seam small and the copy in one place', () => {
   assert.doesNotMatch(rules, /—/, 'no em dashes in the copy')
 })
 
-test('the rules row and the palette ask the same question about a rule', () => {
-  // One predicate for both surfaces: the palette hides a rule it cannot run,
-  // and the row disables Run with the same answer and says why in its title.
-  assert.match(view, /import \{[^}]*ruleCannotRun[^}]*ruleCannotRunTitle[^}]*\} from '\.\/rule-run\.js'/)
-  assert.match(view, /const blocked = ruleCannotRun\(rule, machines, \{ answered: machinesAnswered \}\)/)
-  assert.match(view, /disabled=\{blocked !== null \|\| busyId != null\}/)
-  assert.match(view, /title=\{ruleCannotRunTitle\(blocked\)\}/)
-  // The row's machine is named through the same module, so a machine that left
-  // the account reads as a sentence rather than as an id.
-  assert.match(view, /const machine = ruleMachineState\(rule, machines\)/)
-  assert.match(view, /const machineName = \(id\) => ruleMachineState\(\{ machine: id \}, machines\)\.label/)
-  assert.doesNotMatch(view, /\?\? id\b/, 'no raw id fallback is left in the view')
+test('the rule row and palette use the same refusal, with a visible reason in the row', () => {
+  assert.match(row, /const blocked = ruleCannotRun\(rule, machines, \{ answered: machinesAnswered \}\)/)
+  assert.match(row, /disabled=\{blocked !== null \|\| busyId != null\}/)
+  assert.match(row, /title=\{ruleCannotRunTitle\(blocked\)\}/)
+  assert.match(row, /const machine = ruleMachineState\(rule, machines\)/)
+  assert.match(row, /blockedReason \? ruleCannotRunTitle\(blocked\) \+ '\.'/)
 })
 
-test('the rule row stops the chat it started, and stops it by id', () => {
-  // The control follows the rule, not a guess in the markup: one call answers
-  // run or stop from the state of `rule.last_chat`, and the row renders that.
-  assert.match(view, /const control = ruleControl\(rule, \{ chats, sessions \}\)/)
-  assert.match(view, /control === 'stop'/)
-  // The tooltip names the chat a person knows, and the press sends its id: a
-  // row that stopped a chat by name would stop whatever had that name.
-  assert.match(view, /const stopName = chatTitle\(\{/)
-  assert.match(view, /title=\{`Stop "\$\{stopName\}"`\}/)
-  // The press reads the id off the rule and sends that: the title above is the
-  // tooltip's words only.
+test('the rule row stops the chat it started, by id', () => {
+  assert.match(row, /const control = ruleControl\(rule, \{ chats, sessions \}\)/)
+  assert.match(row, /control === 'stop'/)
+  assert.match(row, /const stopName = chatTitle\(\{/)
+  assert.match(row, /title=\{\x60Stop "\$\{stopName\}"\x60\}/)
+  assert.match(view, /onStop=\{\(\) => stopRuleChat\(rule\)\}/)
   assert.match(view, /const id = rule\?\.last_chat/)
   assert.match(view, /run\(\(\) => stopChat\(id\), rule\.id\)/)
-  assert.doesNotMatch(view, /stopChat\(\s*(?:chatTitle|stopName|rule\.name)/, 'the stop sends the id, never a title')
-  // While it is stopping, the control is off like the row's other actions.
-  assert.match(view, /disabled=\{busyId != null\}/)
+  assert.match(row, /disabled=\{busyId != null\} onClick=\{onStop\}/)
 })
 
 test('the rule editor keeps the saved machine and asks before moving it', () => {
@@ -123,17 +111,6 @@ test('the rule editor keeps the saved machine and asks before moving it', () => 
   assert.match(form, /const machineGone = Boolean\(savedMachine\) && savedMachine\.state === 'gone' && machineId === rule\.machine/)
   assert.match(form, /!machineGone &&/)
   assert.match(form, /Pick where it should run\s*\n?\s*before saving\.|Pick where it should run before saving\./)
-})
-
-test('the rule row shows the machine reason in words, on the line after the name', () => {
-  assert.match(rules, /export function ruleBlockedRowLine\(/)
-  assert.match(view, /const blockedReason = ruleBlockedRowLine\(blocked\)/)
-  // One line: the reason leads the when, the harness and the last run rather
-  // than becoming a second row of prose under the name.
-  assert.match(view, /<div className="am-line">\s*\n\s*\{blockedReason \? blockedReason \+ ' [^']*' : ''\}/)
-  // The visible sentence is an addition, not a change to what Run does.
-  assert.match(view, /title=\{ruleCannotRunTitle\(blocked\)\}/)
-  assert.match(view, /disabled=\{blocked !== null \|\| busyId != null\}/)
 })
 
 test('the palette still asks the same predicate the row does', () => {

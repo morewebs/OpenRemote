@@ -106,7 +106,11 @@ test('the install request carries who it is for, and only that', async () => {
 
 test('the review asks who it is for before Install, and a project scope needs its project', () => {
   const modal = source('InstallPluginModal.jsx')
-  assert.match(modal, /SCOPE_LABEL\[s\]/)
+  const review = source('PluginInstallReview.jsx')
+  assert.match(review, /<legend>Install for<\/legend>/)
+  assert.match(review, /SCOPE_LABEL\[s\]/)
+  assert.match(review, /type="radio"[^>]*checked=\{s === scope\}[^>]*onChange=\{\(\) => onScope\(s\)\}/)
+  assert.match(modal, /onScope=\{setScope\}[\s\S]*?onProject=\{setProject\}/)
   assert.match(modal, /installStagedPlugin\(staged\.stage_id, \{ scope, project: forProject \? project : undefined \}\)/)
   assert.match(modal, /disabled=\{busy \|\| \(forProject && !project\)\}/)
   // A repo's plugin or the account's copy is read at once, like a Discover entry.

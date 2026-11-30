@@ -499,6 +499,10 @@ impl BrowserService {
             }
             _ => {}
         }
+        let cursor = match args.get("cursor").filter(|_| name == "browser_snapshot") {
+            None => None,
+            Some(value) => Some(value.as_str().ok_or("'cursor' must be a string")?),
+        };
         let tab = self.resolve_tab(&chat.id, args.get("tab").and_then(Value::as_str))?;
         lock(&self.current).insert(chat.id.clone(), tab.clone());
         if !tool.reads {
@@ -517,11 +521,17 @@ impl BrowserService {
             _ => Duration::from_secs(45),
         };
         let answer = self.call(call, wait).await?;
-        Ok(self.result(name, &tab, &answer))
+        self.result(name, &tab, &answer, cursor)
     }
 
     /// The browser's answer as the agent reads it.
-    fn result(&self, name: &str, tab: &str, answer: &Value) -> Value {
+    fn result(
+        &self,
+        name: &str,
+        tab: &str,
+        answer: &Value,
+        cursor: Option<&str>,
+    ) -> Result<Value, String> {
         let mut header = match (
             answer.get("url").and_then(Value::as_str),
             answer.get("title").and_then(Value::as_str),
@@ -534,9 +544,14 @@ impl BrowserService {
             header.push_str(note);
         }
         let field = |k: &str| answer.get(k).and_then(Value::as_str).unwrap_or("");
-        match name {
+        Ok(match name {
             "browser_snapshot" => {
-                tools::text_result(format!("{header}\n{}", tools::untrusted(field("text"))))
+                let (text, next) = tools::snapshot_page(tab, field("url"), field("text"), cursor)?;
+                let mut result = format!("{header}\n{}", tools::untrusted(text));
+                if let Some(next) = next {
+                    result.push_str(&format!("\nNext snapshot cursor: {next}"));
+                }
+                tools::text_result(result)
             }
             "browser_screenshot" => json!({"content": [
                 {"type": "text", "text": header},
@@ -576,7 +591,7 @@ impl BrowserService {
                 };
                 tools::text_result(format!("{header}\n{done}"))
             }
-        }
+        })
     }
 
     fn tab_list(&self, chat: &str) -> String {

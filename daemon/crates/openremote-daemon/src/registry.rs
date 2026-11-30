@@ -585,7 +585,23 @@ impl HarnessRegistry {
         let node = crate::install::node_for_pi()
             .map(Resolution::Executable)
             .unwrap_or(Resolution::Unavailable);
-        let (v_claude, v_codex, v_grok, v_pi, v_opencode, v_agy, v_node) = tokio::join!(
+        // These probes have no data dependencies. Running them in serial
+        // batches made READY wait for each batch's slowest child in turn.
+        let (
+            v_claude,
+            v_codex,
+            v_grok,
+            v_pi,
+            v_opencode,
+            v_agy,
+            v_node,
+            s_claude,
+            s_codex,
+            s_grok,
+            s_opencode,
+            codex_accounts,
+            answers,
+        ) = tokio::join!(
             probe_version(&claude),
             probe_version(&codex),
             probe_version(&grok),
@@ -593,16 +609,12 @@ impl HarnessRegistry {
             probe_version(&opencode),
             probe_version(&agy),
             probe_version(&node),
-        );
-        // Sign-in is a separate fact from "the CLI is installed". Only a
-        // harness with its own status command is asked; the others stay
-        // unknown rather than guessed.
-        let (s_claude, s_codex, s_grok, s_opencode, codex_accounts) = tokio::join!(
             probe_signed_in(&claude, &["auth", "status"]),
             probe_signed_in(&codex, &["login", "status"]),
             probe_grok_signed_in(&grok),
             probe_signed_in(&opencode, &["providers", "list"]),
             probe_codex_device_login(&codex, overrides.contains_key("codex")),
+            probe_plugin_drivers(plugins),
         );
 
         let mut entries = Vec::new();
@@ -662,7 +674,6 @@ impl HarnessRegistry {
         // each, in parallel, and that answer is the row. A duplicate id
         // never shadows a built-in or an earlier plugin; the later one is
         // listed with the reason instead of silently disappearing.
-        let answers = probe_plugin_drivers(plugins).await;
         for (index, spec) in plugins.iter().enumerate() {
             let answer = answers.get(index).cloned().unwrap_or_default();
             let duplicate = entries.iter().any(|entry| entry.harness.id == spec.id);

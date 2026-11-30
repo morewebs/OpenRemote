@@ -1,6 +1,26 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { maskedAddress, pairedLabel, pairingError, phoneName, remainingLabel } from './pairing.js'
+import { pairedLabel, pairingApi, pairingError, phoneName, remainingLabel } from './pairing.js'
+
+test('the console rejects LAN-only daemon responses rather than drawing their QR code', async (t) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (key) => (key.endsWith('-url') ? 'http://127.0.0.1:12345' : 'test-owner') },
+  })
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original)
+    else delete globalThis.localStorage
+  })
+  const result = { phones: [], expires_at: 1000000, url: 'http://192.168.0.5:47823/#fixture' }
+  t.mock.method(globalThis, 'fetch', async () => Response.json(result))
+  await assert.rejects(pairingApi().start(), /make sure the app and daemon are up to date/i)
+  await assert.rejects(pairingApi().phones(), /relay guest state/i)
+  Object.assign(result, {
+    relay_online: true, invite_active: true, url: 'https://example.test/v1/openremote/g/room#fixture',
+  })
+  assert.equal((await pairingApi().start()).url, result.url)
+})
 
 test('a code counts down to the second, then says it is gone', () => {
   const now = 1_000_000
@@ -81,23 +101,4 @@ test('a failure says what happened, in the words the surface shows', () => {
   // fetch throws a TypeError when there is nothing listening at all.
   assert.equal(pairingError(new TypeError('Failed to fetch')), 'The console could not reach its daemon.')
   assert.equal(pairingError(null), 'Pairing failed.')
-})
-
-
-test('a hidden code masks its own address', () => {
-  // The code rides in the address fragment. Masking the address is what makes
-  // a blurred code worth blurring: the line beside it would otherwise hand the
-  // code back to anyone looking at the screen.
-  assert.equal(maskedAddress('http://192.168.1.9:47823/#ABC234XY'), 'http://192.168.1.9:47823/#••••••••')
-  // One dot per character, so the line keeps its length and does not jump
-  // when the code is shown.
-  assert.equal(
-    Array.from(maskedAddress('http://10.0.0.2:47823/#ABCD')).length,
-    Array.from('http://10.0.0.2:47823/#ABCD').length,
-  )
-  // Nothing to hide is left exactly as it was.
-  assert.equal(maskedAddress('http://10.0.0.2:47823/'), 'http://10.0.0.2:47823/')
-  assert.equal(maskedAddress('http://10.0.0.2:47823/#'), 'http://10.0.0.2:47823/#')
-  assert.equal(maskedAddress(null), '')
-  assert.equal(maskedAddress(''), '')
 })

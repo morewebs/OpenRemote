@@ -6,6 +6,7 @@ import ChatView from './ChatView.jsx'
 import CloudMode from './CloudMode.jsx'
 import Onboarding from './Onboarding.jsx'
 import DaemonStatus from './DaemonStatus.jsx'
+import LoadingIndicator from './LoadingIndicator.jsx'
 import SettingsView from './SettingsView.jsx'
 import PluginsView from './PluginsView.jsx'
 import AutomationsView from './AutomationsView.jsx'
@@ -27,6 +28,7 @@ import { paneChatId } from './pane-header.js'
 import { hashWriteReady } from './settings.js'
 import { Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, X } from '@phosphor-icons/react'
 import { pushBack, useBack } from './use-back.js'
+import { useMobileDrawer } from './use-mobile-drawer.js'
 import SplitArea from './SplitArea.jsx'
 import ViewBoundary from './ViewBoundary.jsx'
 import ContextMenu from './ContextMenu.jsx'
@@ -1094,7 +1096,7 @@ function Shell() {
           // failed: a daemon that never answered would otherwise leave this
           // sentence standing for good, over a daemon row that already says
           // why. Nothing else ends it - a slow beat is still a beat coming.
-          <div className="cv-none">Opening your chat...</div>
+          <div className="cv-none"><LoadingIndicator label="Opening your chat" /></div>
         ) : (
           <NewChat
             onOpen={openSession}
@@ -1214,83 +1216,14 @@ function Shell() {
     </ViewBoundary>
   )
 
-  const sheetRef = useRef(null)
-  const frameRef = useRef(null)
-  const ignoreBackdropClick = useRef(false)
-
-  // A left-to-right drag on the page opens the drawer. It does not have
-  // to start on the screen edge - that strip is where the system back
-  // gesture lives, and a finger is rarely perfectly horizontal.
-  function beginDrawerDrag(event) {
-    if (event.button != null && event.button !== 0) return
-    const sheet = sheetRef.current
-    const frame = frameRef.current
-    if (!sheet || !frame) return
-    const startX = event.clientX
-    const startY = event.clientY
-    const origin = sidebarOpen ? 264 : 0
-    let dragging = false
-    const move = (ev) => {
-      const dx = ev.clientX - startX
-      const dy = ev.clientY - startY
-      if (!dragging) {
-        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return
-        const opening = !sidebarOpen && dx > 10 && Math.abs(dx) > Math.abs(dy)
-        const closing = sidebarOpen && dx < -10 && Math.abs(dx) > Math.abs(dy)
-        if (Math.abs(dy) > 24 && Math.abs(dy) > Math.abs(dx)) {
-          stop()
-          return
-        }
-        if (!opening && !closing) return
-        dragging = true
-        sheet.classList.add('dragging')
-      }
-      if (ev.cancelable) ev.preventDefault()
-      const x = Math.max(0, Math.min(264, origin + (ev.clientX - startX)))
-      sheet.style.transform = `translate3d(${x}px,0,0)`
-    }
-    const up = (ev) => {
-      const dx = ev.clientX - startX
-      const x = Math.max(0, Math.min(264, origin + dx))
-      stop()
-      if (!dragging) return
-      ignoreBackdropClick.current = true
-      const open = sidebarOpen ? dx > -48 : dx > 48
-      const target = open ? 264 : 0
-      const reduce = document.documentElement.hasAttribute('data-reduce-motion')
-      sheet.classList.remove('dragging')
-      frame.classList.toggle('drawer-open', open)
-      // Hold the finger's position for one frame, then ease to the rest
-      // point. Clearing the inline transform in the same frame skips that.
-      sheet.style.transition = 'none'
-      sheet.style.transform = `translate3d(${x}px,0,0)`
-      requestAnimationFrame(() => {
-        sheet.style.transition = reduce
-          ? 'none'
-          : 'transform 0.32s cubic-bezier(0.32, 0.72, 0, 1)'
-        sheet.style.transform = `translate3d(${target}px,0,0)`
-        const finish = (ev) => {
-          if (ev && ev.propertyName !== 'transform') return
-          sheet.removeEventListener('transitionend', finish)
-          sheet.style.transition = ''
-          sheet.style.transform = ''
-        }
-        if (reduce || Math.abs(target - x) < 1) finish()
-        else sheet.addEventListener('transitionend', finish)
-      })
-      setSidebarOpen(open)
-    }
-    const stop = () => {
-      window.removeEventListener('pointermove', move, true)
-      window.removeEventListener('pointerup', up, true)
-      window.removeEventListener('pointercancel', up, true)
-    }
-    window.addEventListener('pointermove', move, true)
-    window.addEventListener('pointerup', up, true)
-    window.addEventListener('pointercancel', up, true)
-  }
-
-  const sidebar = onboarded ? (
+  // First boot cannot render a workspace and then take it away when the
+  // grace expires. After a connection has worked, keep its UI on reconnect.
+  const showDaemonScreen = connection.state === 'waiting-daemon'
+    || (onboarded && !everConnected && (connection.state === 'connecting'
+      || connection.state === 'error' || (hasTauri && connection.state === 'new')))
+  const workspaceReady = onboarded && !showDaemonScreen && !manualConnect
+  const drawerSwipe = useMobileDrawer(isMobile && workspaceReady && !popup && !browserOpen, sidebarOpen, setSidebarOpen)
+  const sidebar = workspaceReady ? (
     <Sidebar
       open={sidebarOpen}
       active={sidebarActive}
@@ -1318,42 +1251,34 @@ function Shell() {
 
   const body = () => (
     <div
-      ref={frameRef}
-      className={`app-frame${isMobile ? ' is-mobile' : ''}${isMobile && sidebarOpen ? ' drawer-open' : ''}`}
+      className={`app-frame${isMobile ? ' is-mobile' : ''}${isMobile && workspaceReady && sidebarOpen ? ' drawer-open' : ''}`}
     >
       {/* On a phone the sidebar stays put. The sheet - bar and page
           together - slides right to reveal it. */}
       {isMobile && sidebar}
       <div
         className="app-sheet"
-        ref={sheetRef}
-        onPointerDown={isMobile && onboarded && !popup ? beginDrawerDrag : undefined}
+        {...drawerSwipe}
       >
-      {isMobile && sidebarOpen && (
+      {isMobile && workspaceReady && sidebarOpen && (
         <div
           className="sb-backdrop"
-          onClick={() => {
-            if (ignoreBackdropClick.current) {
-              ignoreBackdropClick.current = false
-              return
-            }
-            setSidebarOpen(false)
-          }}
+          onClick={() => setSidebarOpen(false)}
         />
       )}
       {/* The frameless window has no OS chrome - the titlebar (drag,
           minimize, maximize, close) renders on every screen, onboarding
           included. */}
       <TitleBar
-        onBrowser={onboarded && canBrowse ? toggleBrowser : undefined}
+        onBrowser={workspaceReady && canBrowse ? toggleBrowser : undefined}
         browserOn={browserOpen}
         sidebarOpen={sidebarOpen}
-        onToggleSidebar={onboarded ? () => setSidebarOpen((v) => !v) : undefined}
+        onToggleSidebar={workspaceReady ? () => setSidebarOpen((v) => !v) : undefined}
         onBack={goBack}
         onForward={goForward}
-        canBack={onboarded && hIndex > 0}
-        canForward={onboarded && hIndex < history.length - 1}
-        onSplit={onboarded && !sidebarOpen ? openWorkspaceLayout : undefined}
+        canBack={workspaceReady && hIndex > 0}
+        canForward={workspaceReady && hIndex < history.length - 1}
+        onSplit={workspaceReady && !sidebarOpen ? openWorkspaceLayout : undefined}
       />
       {manualConnect ? (
         <div className="app-body">
@@ -1372,7 +1297,7 @@ function Shell() {
             startManual
           />
         </div>
-      ) : connection.state === 'waiting-daemon' ? (
+      ) : showDaemonScreen ? (
         // No daemon at all: say so, with the shell's reason when it has
         // one, instead of leaving a setup spinner and no explanation. The
         // console keeps polling, so this leaves by itself when one starts.

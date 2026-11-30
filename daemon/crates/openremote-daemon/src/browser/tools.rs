@@ -2,6 +2,8 @@
 //! is called and takes, which only read (those never ask the user), and
 //! how a tool call becomes a call to the browser and its answer a result.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use openremote_browser::Call;
 use serde_json::{Value, json};
 
@@ -26,7 +28,7 @@ impl Tool {
     }
 }
 
-// These three ride most tools, so every word in them is paid once per tool
+// These fields ride most tools, so every word in them is paid once per tool
 // on every model request: they stay short.
 fn tab_prop() -> Value {
     json!({"type": "string", "description": "Tab id; default: the last one used."})
@@ -38,10 +40,6 @@ fn target_props() -> serde_json::Map<String, Value> {
     props.insert(
         "ref".into(),
         json!({"type": "string", "description": "Ref from browser_snapshot, like e12."}),
-    );
-    props.insert(
-        "element".into(),
-        json!({"type": "string", "description": "The element in words; shown to the user."}),
     );
     props
 }
@@ -107,9 +105,14 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "browser_snapshot",
-        description: "Read a tab's page as text: its headings, text, links, buttons and fields, each element you can act on with a ref (like e12) for the other tools. Better than a screenshot for acting on a page.",
+        description: "Read page text and controls with refs (e.g. e12) for actions. Continue a long snapshot with its returned cursor.",
         reads: true,
-        schema: only_tab,
+        schema: || {
+            let mut props = serde_json::Map::new();
+            props.insert("tab".into(), tab_prop());
+            props.insert("cursor".into(), json!({"type": "string"}));
+            object(props, &[])
+        },
     },
     Tool {
         name: "browser_screenshot",
@@ -135,7 +138,7 @@ pub const TOOLS: &[Tool] = &[
                 "button".into(),
                 json!({"type": "string", "enum": ["left", "right", "middle"]}),
             );
-            object(props, &["ref", "element"])
+            object(props, &["ref"])
         },
     },
     Tool {
@@ -159,7 +162,7 @@ pub const TOOLS: &[Tool] = &[
                 "submit".into(),
                 json!({"type": "boolean", "description": "Press Enter after typing."}),
             );
-            object(props, &["ref", "element", "text"])
+            object(props, &["ref", "text"])
         },
     },
     Tool {
@@ -183,7 +186,7 @@ pub const TOOLS: &[Tool] = &[
                 "values".into(),
                 json!({"type": "array", "items": {"type": "string"}}),
             );
-            object(props, &["ref", "element", "values"])
+            object(props, &["ref", "values"])
         },
     },
     Tool {
@@ -276,7 +279,7 @@ pub const TOOLS: &[Tool] = &[
                 "paths".into(),
                 json!({"type": "array", "items": {"type": "string"}, "description": "Files inside this chat's folder."}),
             );
-            object(props, &["ref", "element", "paths"])
+            object(props, &["ref", "paths"])
         },
     },
 ];
@@ -346,6 +349,44 @@ fn need(args: &Value, key: &str) -> Result<String, String> {
 
 fn flag(args: &Value, key: &str) -> bool {
     args.get(key).and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// Limit the model-facing page without changing the renderer's snapshot or
+/// refs. Prefer complete lines; an exceptionally long line still advances.
+const SNAPSHOT_PAGE_BYTES: usize = 8_000;
+
+/// Read from a fresh snapshot only if it matches the one that issued the
+/// cursor. A live page can change between calls; never skip text silently.
+pub fn snapshot_page<'a>(
+    tab: &str,
+    url: &str,
+    text: &'a str,
+    cursor: Option<&str>,
+) -> Result<(&'a str, Option<String>), String> {
+    let mut hash = DefaultHasher::new();
+    (tab, url, text).hash(&mut hash);
+    let revision = format!("{:016x}", hash.finish());
+    let offset = match cursor {
+        None => 0,
+        Some(cursor) => cursor.split_once(':')
+            .filter(|(key, _)| *key == revision)
+            .and_then(|(_, pos)| pos.parse::<usize>().ok())
+            .ok_or("The snapshot changed or its cursor is invalid. Call browser_snapshot without a cursor.")?,
+    };
+    let rest = text
+        .get(offset..)
+        .ok_or("Invalid snapshot cursor. Call browser_snapshot without it.")?;
+    if rest.len() <= SNAPSHOT_PAGE_BYTES {
+        return Ok((rest, None));
+    }
+    let mut end = SNAPSHOT_PAGE_BYTES;
+    while !rest.is_char_boundary(end) {
+        end -= 1;
+    }
+    if let Some(line_end) = rest[..end].rfind('\n') {
+        end = line_end + 1;
+    }
+    Ok((&rest[..end], Some(format!("{revision}:{}", offset + end))))
 }
 
 /// A tool call as a browser call on `tab`. What the daemon answers itself
@@ -505,6 +546,29 @@ pub fn error_result(text: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snapshot_pages_preserve_unicode_lines_and_make_progress() {
+        let text = format!("{}{}", "é🦋\n".repeat(1_500), "🌍".repeat(3_000));
+        let mut cursor = None;
+        let mut joined = String::new();
+        loop {
+            let (page, next) = snapshot_page("1", "/", &text, cursor.as_deref()).unwrap();
+            assert!(page.len() <= SNAPSHOT_PAGE_BYTES);
+            if cursor.is_none() {
+                assert!(page.ends_with('\n'));
+            }
+            assert!(!page.is_empty());
+            joined.push_str(page);
+            let Some(next) = next else { break };
+            assert!(snapshot_page("2", "/", &text, Some(&next)).is_err());
+            assert!(snapshot_page("1", "/new", &text, Some(&next)).is_err());
+            assert!(snapshot_page("1", "/", "changed", Some(&next)).is_err());
+            cursor = Some(next);
+        }
+        assert_eq!(joined, text);
+        assert!(snapshot_page("1", "/", &text, Some("garbled")).is_err());
+    }
 
     #[test]
     fn every_tool_lists_with_a_schema_and_the_reading_ones_are_named_for_claude() {

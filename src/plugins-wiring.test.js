@@ -11,13 +11,23 @@ import { readFileSync } from 'node:fs'
 
 const source = (file) => readFileSync(new URL(`./${file}`, import.meta.url), 'utf8')
 
-test('the read path refuses a second press while one is already running', () => {
+test('the review starts from its loading UI but refuses duplicate staging', () => {
   const modal = source('InstallPluginModal.jsx')
-  // The button is disabled while busy, but Enter on the source field reaches
-  // read() without passing it. The guard is in read() itself, so the key path
-  // and the button obey the same rule; the comment between the two guards says
-  // why, so the window the pattern allows covers it.
-  assert.match(modal, /const read = async \(source\) => \{\s*\n\s*if \(!source\) return[\s\S]{0,400}?if \(busy\) return/)
+  assert.match(modal, /const \[busy, setBusy\] = useState\(Boolean\(entry \|\| source\)\)/)
+  assert.match(modal, /const inFlight = useRef\(false\)/)
+  const read = modal.slice(modal.indexOf('const read = async'), modal.indexOf('// From Discover'))
+  assert.doesNotMatch(read, /if \(busy\) return/)
+  assert.match(read, /if \(inFlight\.current\) return\s+inFlight\.current = true[\s\S]*?await stagePlugin\(source\)/)
+  assert.match(read, /finally \{\s+inFlight\.current = false\s+setBusy\(false\)/)
+})
+
+test('the catalog overview keeps permissions visible and sends approval to review', () => {
+  const modal = source('PluginDetailModal.jsx')
+  assert.match(modal, /<details className="pg-detail-technical">/)
+  assert.match(modal, /aria-label="Permissions"/)
+  assert.match(modal, /entry\.powers\.map\(\(power\) => <li/)
+  assert.match(modal, /<button[^>]+onClick=\{review\}>\s*\{state === 'update' \? 'Review update' : 'Review install'\}/)
+  assert.match(modal, /const review = \(\) => \{\s+onInstall\?\.\(entry\)/)
 })
 
 test('a dialog that is installing refuses to close, and says why', () => {
@@ -34,8 +44,9 @@ test('a dialog that is installing refuses to close, and says why', () => {
   assert.match(modal, /title=\{closeTitle\}/)
   assert.match(modal, /aria-label=\{closeTitle\}/)
   assert.match(modal, /const closeTitle = busy\s*\n\s*\? 'Wait for this step to finish or fail/)
-  // And the note under the head explains the three inert paths in words.
-  assert.match(modal, /\{busy && \(\s*\n\s*<p className="pg-note" role="status">/)
+  // The progress indicator has an accessible label; the disabled close
+  // button still explains why it cannot close.
+  assert.match(modal, /\{busy && \(\s*\n\s*<LoadingIndicator/)
   // The backdrop handler is a deliberate no-op while busy, and the comment
   // says so: it is not a handler nobody wired.
   assert.match(modal, /Deliberate no-op while busy, not a dead handler/)
@@ -45,7 +56,8 @@ test('the Discover tab stays mounted, so its search and filters survive a trip t
   const view = source('PluginsView.jsx')
   assert.doesNotMatch(view, /tab === 'discover' &&/)
   assert.match(view, /hidden=\{tab !== 'discover'\}/)
-  assert.match(view, /<PluginDiscover onInstall=/)
+  assert.match(view, /<PluginDiscover\s+onInstall=/)
+  assert.match(view, /toolbarHost=\{toolbarHost\}\s+active=\{tab === 'discover'\}/)
 })
 
 test('a failed plugin refresh is kept and shown with a retry', () => {
@@ -138,7 +150,7 @@ test('an armed row ends when it leaves the viewport or loses focus', () => {
   // second copy of the condition.
   assert.doesNotMatch(hook, /setArmed\(clearRow\(\)\)/)
   // Every armed destructive row in the console watches its arm.
-  for (const pane of ['EndpointManager.jsx', 'McpServersSection.jsx', 'PluginsView.jsx', 'AutomationsView.jsx']) {
+  for (const pane of ['EndpointManager.jsx', 'McpServersSection.jsx', 'PluginsView.jsx', 'AutomationRule.jsx']) {
     assert.match(source(pane), /useArmedRow\(/, `${pane} must watch its armed row`)
   }
 })
@@ -154,7 +166,9 @@ test('a plugin tile is drawn from local marks, and fetches nothing', () => {
   assert.match(icon, /import\.meta\.glob\('\.\/assets\/plugin-marks\/\*\.\{png,svg,ico,webp\}'/)
   assert.match(icon, /<img[^>]*\bsrc=\{Mark\}/)
   assert.match(icon, /\.\.\.pluginImages/)
-  assert.match(icon, /resolvePluginMark\(PLUGIN_MARKS, id, name\) \?\? categoryIcon/)
+  assert.match(icon, /const brandMark = resolvePluginMark\(PLUGIN_MARKS, id, name\)/)
+  assert.match(icon, /const Mark = brandMark \?\? categoryIcon/)
+  assert.match(icon, /data-fallback=\{!brandMark \|\| undefined\}/)
   assert.match(icon, /Object\.hasOwn\(CATEGORY_ICONS, categoryKey\) \? CATEGORY_ICONS\[categoryKey\] : PuzzlePiece/)
   // No caller hands the tile a homepage any more: the prop is gone from its
   // signature, so a caller that still passed one would be dead code waiting to
@@ -173,18 +187,19 @@ test('a plugin tile is drawn from local marks, and fetches nothing', () => {
 
 test('a plugin written for another layout shows what the install adapted and left out', () => {
   const modal = source('InstallPluginModal.jsx')
+  const review = source('PluginInstallReview.jsx')
   // The daemon's review answer carries `adapted` and `left_out` (plain
   // sentences from the install's rewrite); the review lists both under
   // their own labels, each note as a line, and shows nothing for a plugin
   // in Claude Code's own layout (both lists empty).
-  assert.match(modal, /\{manifest\.adapted\?\.length > 0 && \(/)
-  assert.match(modal, /<span className="pg-review-label">Adapted<\/span>/)
-  assert.match(modal, /\{manifest\.adapted\.map\(\(note\) => \(\s*\n\s*<li key=\{note\}>\{note\}\.<\/li>/)
-  assert.match(modal, /\{manifest\.left_out\?\.length > 0 && \(/)
-  assert.match(modal, /<span className="pg-review-label">Left out<\/span>/)
-  assert.match(modal, /\{manifest\.left_out\.map\(\(note\) => \(\s*\n\s*<li key=\{note\}>\{note\}\.<\/li>/)
+  assert.match(review, /\{manifest\.adapted\?\.length > 0 && \(/)
+  assert.match(review, /<h4>Adapted<\/h4>/)
+  assert.match(review, /\{manifest\.adapted\.map\(\(note\) => \(\s*\n\s*<li key=\{note\}>\{note\}\.<\/li>/)
+  assert.match(review, /\{manifest\.left_out\?\.length > 0 && \(/)
+  assert.match(review, /<h4>Left out<\/h4>/)
+  assert.match(review, /\{manifest\.left_out\.map\(\(note\) => \(\s*\n\s*<li key=\{note\}>\{note\}\.<\/li>/)
   // Both sit before the Install button, inside the review itself.
-  assert.ok(modal.indexOf('>Adapted<') < modal.lastIndexOf('Install'))
+  assert.match(modal, /<PluginInstallReview[^>]*\/>\s*<footer[^>]*>[\s\S]*?onClick=\{install\}/)
   const marketplaces = source('PluginMarketplaces.jsx')
   assert.match(marketplaces, /One built in a similar layout works too/)
 })

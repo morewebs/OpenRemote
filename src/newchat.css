@@ -1064,13 +1064,16 @@ html[data-reduce-motion] .nc-effort-speck {
 }
 
 .is-phone[data-home-state='no-machine'] .nc-below,
+.is-phone[data-home-state='cloud-offline'] .nc-below,
 .is-phone[data-home-state='loading-machines'] .nc-below,
+.is-phone[data-home-state='unreachable'] .nc-device:first-child,
 .is-phone[data-home-state='offline'] .nc-device:first-child,
 .is-phone[data-home-state='loading'] .nc-device:first-child {
   display: none;
 }
 
 .is-phone[data-home-state='offline'] .nc-device,
+.is-phone[data-home-state='unreachable'] .nc-device,
 .is-phone[data-home-state='loading'] .nc-device {
   max-width: 100%;
 }

@@ -54,6 +54,15 @@ test('opening the drawer shows the sidebar at once', () => {
   assert.match(open, /visibility:\s*visible/, 'the row a person taps is the sidebar itself')
 })
 
+test('a swipe reveals the sidebar beneath the moving page, without exposing its controls', () => {
+  const dragging = blockFor('.app-frame.is-mobile.drawer-dragging .sidebar')
+  const sheet = blockFor('.app-frame.is-mobile .app-sheet')
+  assert.match(dragging, /visibility:\s*visible/)
+  assert.match(dragging, /transition:\s*none/)
+  assert.match(dragging, /pointer-events:\s*none/)
+  assert.ok(zIndexOf(dragging) < zIndexOf(sheet), 'only the part uncovered by the page is shown')
+})
+
 test('the sidebar leaves after the sheet has slid back', () => {
   const open = blockFor('.app-frame.is-mobile.drawer-open .sidebar')
   const closed = blockFor('.app-frame.is-mobile .sidebar')

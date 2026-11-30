@@ -9,6 +9,7 @@ import { createBeatLoop } from './beat.js'
 import { samePayload } from './same.js'
 import { errorCopy } from '../error-copy.js'
 import { isMobile, openExternal } from '../platform.js'
+import { finishSignInHandoff } from '../cloud-sign-in.js'
 import { loadArchived, saveArchived, withArchived } from '../archive.js'
 import { webFetch } from '../web/transport.js'
 import { descendantsOf, isAlive } from '../team.js'
@@ -30,13 +31,8 @@ const dial = (url, token, prefix = '') => new DaemonApi(url, token, prefix, webF
 // failure.
 const SIGNIN_POLL_MISSES = 40
 
-// How long a `connecting` state is shown as the app before it becomes the
-// waiting screen. The daemon usually answers well inside this: a warm start
-// has its address in the first `daemon_info` answer (a few milliseconds), and
-// one that boots in half a second is connected before the timer fires. A
-// longer grace would cover a slow cold boot (the registry probe spawns every
-// harness before READY), but the waiting screen is patient copy rather than a
-// verdict, so it is cheaper to show it early than to leave the app wordless.
+// When to enable the waiting state's recovery poll on a slow startup.
+// Both states show the same startup indicator, not a failure.
 const BOOT_GRACE_MS = 2500
 
 // The frame the events wait for. A stream can deliver a replay of hundreds of
@@ -90,6 +86,7 @@ export function ConsoleProvider({ children }) {
   const [mcpServers, setMcpServers] = useState([])
   // The Plugins page: the built-in harness plugins and what is installed.
   const [plugins, setPlugins] = useState(null)
+  const [pluginCatalogPending, setPluginCatalogPending] = useState(true)
   // Plugins > Marketplaces, and Discover's entries from their catalogs.
   const [marketplaces, setMarketplaces] = useState([])
   const [catalog, setCatalog] = useState(null)
@@ -113,6 +110,7 @@ export function ConsoleProvider({ children }) {
   const [sessionsAnswered, setSessionsAnswered] = useState(false)
   const [mcpServersAnswered, setMcpServersAnswered] = useState(false)
   const [automationsAnswered, setAutomationsAnswered] = useState(false)
+  const [automationsError, setAutomationsError] = useState(false)
   const [projectsAnswered, setProjectsAnswered] = useState(false)
   // The account's devices are the same kind of list, and the one this console
   // must not guess at: an unanswered list is empty, and an empty list has been
@@ -180,9 +178,11 @@ export function ConsoleProvider({ children }) {
     setMachines([])
     setMcpServers([])
     setPlugins(null)
+    setPluginCatalogPending(true)
     setMarketplaces([])
     setCatalog(null)
     setAutomations([])
+    setAutomationsError(false)
     setProjects([])
     setCloud(null)
     setDevices([])
@@ -317,12 +317,8 @@ export function ConsoleProvider({ children }) {
       setConnection((c) => (c.state === 'connected' ? c : { state: 'waiting-daemon', error: null }))
     }
     ask()
-    // A daemon that is booting has no screen of its own: `connecting` renders
-    // the app with nothing said, and the shell's own verdict is ninety
-    // seconds away. The waiting screen is patient (no verdict, no blame) and
-    // leaves by itself when the daemon answers, so it is the honest thing to
-    // show while the shell has no address. It is only ever entered from
-    // `connecting`: a first run starts in `new` and shows the wizard.
+    // Enable the recovery poll without changing what the startup screen
+    // displays. A first run in `new` still shows the setup wizard.
     //
     // `grace` marks this patience, because it is not a failure: nothing has
     // said anything went wrong, and the screen must not offer the button that
@@ -397,13 +393,10 @@ export function ConsoleProvider({ children }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Verify the connection, then load what the daemon has. Every read settles
-  // on its own: one route that answers an error (a half-written MCP config, a
-  // rules file the daemon cannot parse, a harness list mid-install) must not
-  // cost the console its session list, its capabilities, or the connection
-  // itself. The connection follows the health lists alone - the same four the
-  // beat watches (BEAT_LISTS in beat.js) - and a beat refills whatever failed
-  // here, so an unhappy route catches up without a restart.
+  // Load the data needed for navigation and the composer first. Other
+  // screens hydrate after first paint; a slow catalog, rules file, or MCP
+  // list must not hold the entire workspace. Authenticated reads decide
+  // readiness: the public health endpoint cannot validate the token.
   // A boot chain belongs to a connection and to whether that connection has
   // failed, not to the state it is showing. Keying this effect on
   // `connection.state` made the grace's own flip (connecting to the waiting
@@ -416,28 +409,58 @@ export function ConsoleProvider({ children }) {
     if (!api.ready || connection.state === 'connected') return undefined
     let cancelled = false
     ;(async () => {
-      const [health, caps, list, machineList, mcpList, pluginList, marketList, catalogList, rules, projectList, cloudView, deviceList] =
+      const [caps, list, projectList, cloudView] =
         await Promise.allSettled([
-          api.health(),
           api.capabilities(),
           api.sessions(),
-          api.machines(),
-          api.mcpServers(),
-          api.plugins(),
-          api.marketplaces(),
-          api.marketplaceCatalog(),
-          api.automations(),
           api.projects(),
           api.cloud(),
-          api.cloudDevices(),
         ])
       if (cancelled || !stillCurrent(api)) return
-      const healthLists = [list, machineList, mcpList, rules]
-      if (!healthLists.some((result) => result.status === 'fulfilled')) {
+      const startupLists = [list, caps, projectList, cloudView]
+      const ready = startupLists.some((result) => result.status === 'fulfilled')
+      if (caps.status === 'fulfilled') setCapabilities(caps.value ?? null)
+      if (cloudView.status === 'fulfilled') setCloud(cloudView.value)
+      if (list.status === 'fulfilled') {
+        setSessions(list.value ?? [])
+        setSessionsAnswered(true)
+      }
+      if (projectList.status === 'fulfilled') {
+        setProjects(projectList.value ?? [])
+        setProjectsAnswered(true)
+      }
+      if (ready) setConnection({ state: 'connected', error: null })
+
+      const backgroundLists = Promise.allSettled([
+        api.machines(),
+        api.mcpServers(),
+        api.automations(),
+        api.cloudDevices(),
+      ])
+      // Catalogs do not share any reads with the beat. A slow one should
+      // neither say "no plugins" in Discover nor hold back sidebar updates.
+      Promise.allSettled([
+        api.plugins(),
+        api.marketplaces(),
+        api.marketplaceCatalog(),
+      ]).then(([pluginList, marketList, catalogList]) => {
+        if (cancelled || !stillCurrent(api)) return
+        if (pluginList.status === 'fulfilled') setPlugins((current) => current ?? pluginList.value)
+        else setPluginsError((current) => current ?? errorCopy(pluginList.reason))
+        if (marketList.status === 'fulfilled') setMarketplaces((current) => current.length ? current : marketList.value ?? [])
+        if (catalogList.status === 'fulfilled') setCatalog((current) => current ?? catalogList.value)
+        const rejectedMarket = [marketList, catalogList].find((result) => result.status === 'rejected')
+        if (rejectedMarket) setMarketplacesError((current) => current ?? errorCopy(rejectedMarket.reason))
+        setPluginCatalogPending(false)
+      })
+      const [machineList, mcpList, rules, deviceList] = await backgroundLists
+      if (cancelled || !stillCurrent(api)) return
+      const healthLists = [machineList, mcpList, rules]
+      if (!ready && !healthLists.some((result) => result.status === 'fulfilled')) {
         // Nothing the console reads as health arrived: the daemon is
         // unreachable or refusing. The words are the ones the serial chain
         // used, so the waiting screen says the same thing it did before.
-        const first = [...healthLists, health].find((result) => result.status === 'rejected')
+        const first = [...startupLists, ...healthLists].find((result) => result.status === 'rejected')
         const err = first?.reason
         const unreachable = err instanceof TypeError
         setConnection({
@@ -451,15 +474,9 @@ export function ConsoleProvider({ children }) {
         setBootSettled(true)
         return
       }
-      if (caps.status === 'fulfilled') setCapabilities(caps.value ?? null)
-      if (cloudView.status === 'fulfilled') setCloud(cloudView.value)
       if (deviceList.status === 'fulfilled') {
         setDevices(deviceList.value?.devices ?? [])
         setDevicesAnswered(true)
-      }
-      if (list.status === 'fulfilled') {
-        setSessions(list.value ?? [])
-        setSessionsAnswered(true)
       }
       if (machineList.status === 'fulfilled') {
         setMachines(machineList.value ?? [])
@@ -469,19 +486,13 @@ export function ConsoleProvider({ children }) {
         setMcpServers(mcpList.value ?? [])
         setMcpServersAnswered(true)
       }
+      setAutomationsError(rules.status === 'rejected')
       if (rules.status === 'fulfilled') {
         setAutomations(rules.value ?? [])
         setAutomationsAnswered(true)
       }
-      if (projectList.status === 'fulfilled') {
-        setProjects(projectList.value ?? [])
-        setProjectsAnswered(true)
-      }
-      if (pluginList.status === 'fulfilled') setPlugins(pluginList.value)
-      if (marketList.status === 'fulfilled') setMarketplaces(marketList.value ?? [])
-      if (catalogList.status === 'fulfilled') setCatalog(catalogList.value)
-      setConnection({ state: 'connected', error: null })
-      // The first paint is done; the beat owns every list from here.
+      if (!ready) setConnection({ state: 'connected', error: null })
+      // The beat can take over now that the initial reads cannot race it.
       setBootSettled(true)
     })()
     return () => {
@@ -538,6 +549,7 @@ export function ConsoleProvider({ children }) {
           setMcpServers(mcpList.value ?? [])
           setMcpServersAnswered(true)
         }
+        setAutomationsError(ruleList.status === 'rejected')
         if (ruleList.status === 'fulfilled') {
           setAutomations(ruleList.value ?? [])
           setAutomationsAnswered(true)
@@ -1073,13 +1085,9 @@ export function ConsoleProvider({ children }) {
   // shell opens it instead, in a browser tab that returns to the app.
   const signInCloud = useCallback(async () => {
     const started = await api.cloudSignIn({ open: !isMobile })
-    if (isMobile && started?.authorize_url) {
-      // What the shell reports, not that the call was made: the browser can
-      // still refuse the page, and then the caller has a link to show.
-      started.opened = await openExternal(started.authorize_url, { signIn: true })
-    }
+    const handoff = await finishSignInHandoff(started, isMobile ? openExternal : null)
     await refreshCloud()
-    return started
+    return handoff
   }, [api, refreshCloud])
 
   const cancelCloudSignIn = useCallback(async () => {
@@ -1621,8 +1629,9 @@ export function ConsoleProvider({ children }) {
       if (!stillCurrent(api)) return
       setAutomations(list)
       setAutomationsAnswered(true)
+      setAutomationsError(false)
     } catch {
-      /* the poll heals */
+      if (stillCurrent(api)) setAutomationsError(true)
     }
   }, [api, stillCurrent])
 
@@ -1710,6 +1719,7 @@ export function ConsoleProvider({ children }) {
       machines,
       mcpServers,
       plugins,
+      pluginCatalogPending: api.ready && pluginCatalogPending,
       stagePlugin,
       installStagedPlugin,
       cancelStagedPlugin,
@@ -1730,6 +1740,7 @@ export function ConsoleProvider({ children }) {
       sessionsAnswered,
       mcpServersAnswered,
       automationsAnswered,
+      automationsError,
       projectsAnswered,
       devicesAnswered,
       chats,
@@ -1808,6 +1819,7 @@ export function ConsoleProvider({ children }) {
       machines,
       mcpServers,
       plugins,
+      pluginCatalogPending,
       stagePlugin,
       installStagedPlugin,
       cancelStagedPlugin,
@@ -1828,6 +1840,7 @@ export function ConsoleProvider({ children }) {
       sessionsAnswered,
       mcpServersAnswered,
       automationsAnswered,
+      automationsError,
       projectsAnswered,
       devicesAnswered,
       chats,

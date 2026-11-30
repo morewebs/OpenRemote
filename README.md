@@ -99,6 +99,9 @@ sidecar. CI also runs `cd daemon && cargo fmt --all --check` and
 `cd daemon && cargo clippy --all-targets --locked -- -D warnings` on every
 push to main and on pull requests; AGENTS.md lists both.
 
+See [integration verification](docs/integration-verification.md) for the
+installed CLI smoke check and the live checks before a stable release.
+
 ## Cloud mode
 
 Local chats never leave the computer and need no account. Cloud mode joins

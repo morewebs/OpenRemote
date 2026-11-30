@@ -1,11 +1,8 @@
 // Phone pairing on the desktop side: the client for the daemon's pairing
 // routes, and the small rules the surface needs in words.
 //
-// The daemon holds everything that matters. It owns the one live code, the
-// listener on the local network, and the phone records; this module never
-// invents a code, never sees a phone's credential, and is only ever reached
-// over the loopback token the console already uses. Its job is to ask, and
-// to say plainly what came back.
+// The daemon owns the live invite, the outbound relay connection, and the
+// enrolled phones. The console only calls the owner API on loopback.
 
 import { loadConnection } from './api/daemon.js'
 
@@ -25,6 +22,7 @@ async function call(method, path) {
       method,
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(TIMEOUT_MS),
+      cache: 'no-store',
     })
   } catch (err) {
     if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
@@ -58,17 +56,28 @@ async function call(method, path) {
   return json ?? {}
 }
 
-// These routes carry no request id: minting twice mints two codes (the
-// second replaces the first), and revoking twice is a 404 the surface reads
-// as "already gone". A receipt would promise a dedup that does not exist.
+async function guestView(method, path) {
+  const result = await call(method, path)
+  if (!Array.isArray(result.phones) || typeof result.invite_active !== 'boolean'
+    || typeof result.relay_online !== 'boolean') {
+    throw new Error('OpenRemote could not read its relay guest state. Make sure the app and daemon are up to date.')
+  }
+  return result
+}
+
+// Minting a new code replaces the previous one, so don't retry writes here.
 export function pairingApi() {
   return {
-    /** Show a code: the answer is `{ code, url, expires_at, computer, phones }`. */
-    start: () => call('POST', '/pairing/code'),
-    /** Stop showing it, and shut the listener if no phone is paired. */
-    cancel: () => call('POST', '/pairing/cancel'),
-    phones: () => call('GET', '/pairing/phones'),
-    revoke: (id) => call('POST', `/pairing/phones/${encodeURIComponent(id)}/revoke`),
+    start: async () => {
+      const result = await guestView('POST', '/pairing/code')
+      if (typeof result.url !== 'string' || !Number.isFinite(result.expires_at)) {
+        throw new Error('OpenRemote could not read the new pairing code. Try again.')
+      }
+      return result
+    },
+    cancel: () => guestView('POST', '/pairing/cancel'),
+    phones: () => guestView('GET', '/pairing/phones'),
+    revoke: (id) => guestView('POST', `/pairing/phones/${encodeURIComponent(id)}/revoke`),
   }
 }
 
@@ -134,8 +143,7 @@ export function pairedLabel(phone, now = Date.now()) {
 
 /**
  * A failure in the words the surface shows. The daemon's own sentence wins
- * when there is one: it knows why (no network, no free port, a phone that
- * is already gone) and the console would only be guessing.
+ * when there is one: it knows whether the relay or local storage failed.
  */
 export function pairingError(err) {
   if (err?.status === 404) return err.message || 'That phone is not paired with this computer.'
@@ -146,19 +154,4 @@ export function pairingError(err) {
   if (err?.message === 'The console is not connected to its daemon yet.') return err.message
   if (err instanceof TypeError) return 'The console could not reach its daemon.'
   return err?.message || 'Pairing failed.'
-}
-
-/**
- * The pairing address with its code hidden: `http://192.168.1.9:47823/#••••••••`.
- * The code rides in the fragment, so masking it is what makes a blurred code
- * worth blurring - the address beside it would otherwise hand it back. The
- * dots keep its length, so the line does not jump when the code is shown.
- */
-export function maskedAddress(url) {
-  const text = String(url ?? '')
-  const hash = text.indexOf('#')
-  if (hash < 0) return text
-  const code = text.slice(hash + 1)
-  if (!code) return text
-  return `${text.slice(0, hash + 1)}${'•'.repeat(code.length)}`
 }

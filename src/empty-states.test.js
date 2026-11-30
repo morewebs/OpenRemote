@@ -29,7 +29,7 @@ test('Discover separates never fetched from fetching, and names the next step', 
   const discover = source('PluginDiscover.jsx')
   assert.match(discover, /No marketplace has answered yet\./)
   assert.match(discover, /Refresh one under Marketplaces to see its plugins/)
-  assert.match(discover, /Reading the marketplaces' catalogs\.\.\./)
+  assert.match(discover, /<LoadingIndicator label="Reading marketplace catalogs"/)
   // The two states are distinct branches, not one line with a word swapped.
   assert.match(discover, /all\.length === 0 && !fetching\.length/)
   assert.match(discover, /all\.length === 0 && fetching\.length > 0/)

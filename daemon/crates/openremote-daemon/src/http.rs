@@ -2160,11 +2160,15 @@ async fn get_tool_gates(State(app): State<Arc<App>>, AxumPath(id): AxumPath<Stri
     let Some(chat) = SessionId::parse(&id) else {
         return error(StatusCode::BAD_REQUEST, "bad session id");
     };
-    Json(json!({
+    let (team, sideways) = app.supervisor.team_gates(&chat);
+    let mut gates = json!({
         "browser": app.browser_in_play(&chat),
-        "team": app.supervisor.has_workers(&chat),
-    }))
-    .into_response()
+        "team": team,
+    });
+    if sideways {
+        gates["sideways"] = json!(true);
+    }
+    Json(gates).into_response()
 }
 
 // ---- MCP servers ----

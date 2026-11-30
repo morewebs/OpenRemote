@@ -17,9 +17,9 @@ const empty = view.slice(start, view.indexOf('export default function MobileView
 test('the signed-in branch shows the empty row only when the account has no phones', () => {
   assert.notEqual(start, -1, 'NoPhonesYet is gone')
   assert.match(view, /phones\.length === 0 \? \(\s*<NoPhonesYet \/>/)
-  // The grid is the other arm: a non-empty list is what renders cards.
+  // The roster is the other arm: a non-empty list is what renders phones.
   const branch = view.slice(view.indexOf('phones.length === 0'))
-  assert.match(branch, /<div className="dv-grid">[\s\S]*phones\.map/)
+  assert.match(branch, /<ul className="mobile-cloud-list">[\s\S]*phones\.map/)
 })
 
 test('the empty row says what a phone is for and what to do first', () => {

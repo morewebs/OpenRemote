@@ -25,13 +25,14 @@ use tokio::sync::Notify;
 
 use super::{Supervisor, SupervisorError, lock_recovering};
 
-/// A worker's final message is cut to this many characters, keeping its end.
-const REPORT_LIMIT: usize = 40_000;
-/// A report inside a wait's answer is cut shorter: the lead keeps its
-/// context, and `agents_read` has the rest.
-const WAIT_EXCERPT: usize = 6_000;
-/// The longest note or message one agent sends another, and the longest brief.
-const NOTE_LIMIT: usize = 20_000;
+/// A final report pushed into the lead's conversation. The original
+/// message stays in the worker transcript.
+const REPORT_EXCERPT: usize = 4_000;
+/// All report bodies in a wait, combined. Team status is rendered separately.
+const WAIT_EXCERPTS: usize = 12_000;
+/// Progress notes wake the lead; direct handoffs intentionally allow more.
+const NOTE_LIMIT: usize = 4_000;
+const MESSAGE_LIMIT: usize = 20_000;
 const BRIEF_LIMIT: usize = 30_000;
 /// Mid-way notes closer than this are refused: each one can wake an idle lead.
 const NOTE_GAP: Duration = Duration::from_secs(15);
@@ -367,29 +368,35 @@ pub fn state_word(status: SessionStatus) -> &'static str {
     }
 }
 
-/// The last `limit` characters of a text, said so when something went.
-fn keep_end(text: &str, limit: usize) -> String {
-    let count = text.chars().count();
-    if count <= limit {
-        return text.to_string();
-    }
-    let kept: String = text.chars().skip(count - limit).collect();
-    format!("[earlier text cut]\n{kept}")
-}
-
-/// A rendered report cut to `limit`: its first line (whose it is) stays, and
-/// the end of the body, where a conclusion is.
+/// Keep the sender and the end, where a conclusion is. A wait can shorten
+/// a report already excerpted for delivery, without repeating the read hint.
 fn excerpt(text: &str, limit: usize) -> String {
     if text.chars().count() <= limit {
         return text.to_string();
     }
-    match text.split_once('\n') {
-        Some((head, body)) => format!(
-            "{head}\n{}\n[Cut here for length; agents_read has the rest.]",
-            keep_end(body.trim_start(), limit)
-        ),
-        None => keep_end(text, limit),
-    }
+    let (head, body) = text.split_once('\n').unwrap_or(("", text));
+    let hint = if head.starts_with("Note from ") {
+        "\n[Shortened; ask the worker for the omitted details.]"
+    } else {
+        "\n[Shortened; use agents_read for the worker transcript.]"
+    };
+    let body = body.trim_start();
+    let body = body.strip_suffix(hint).unwrap_or(body);
+    let keep = limit.saturating_sub(head.chars().count() + hint.chars().count() + 1);
+    let start = body
+        .char_indices()
+        .rev()
+        .nth(keep.saturating_sub(1))
+        .map_or(0, |(i, _)| i);
+    let tail = if keep == 0 { "" } else { &body[start..] };
+    format!("{head}\n{tail}{hint}")
+}
+
+fn wait_excerpts(reports: &[Pending]) -> impl Iterator<Item = String> + '_ {
+    let per_report = (WAIT_EXCERPTS / reports.len().max(1)).min(REPORT_EXCERPT);
+    reports
+        .iter()
+        .map(move |pending| excerpt(&pending.text, per_report))
 }
 
 /// One short line, for a title or a status.
@@ -455,48 +462,63 @@ impl Supervisor {
             spawn,
             manage: spawn || has_workers,
             report: session.parent.is_some(),
+            sideways: settings.sideways && session.parent.is_some(),
         }
     }
 
-    /// Whether a chat has started workers (any, live or not): its MCP
-    /// server then lists the tools that manage them.
-    /// A scan under the store lock, copying nothing: it runs on every tool
-    /// call of every staged chat that has none yet.
-    pub(crate) fn has_workers(&self, id: &SessionId) -> bool {
+    /// The team capabilities beyond the entry tools for a staged chat.
+    pub(crate) fn team_gates(&self, id: &SessionId) -> (bool, bool) {
+        let settings = self.team_settings();
+        if !settings.tools {
+            return (false, false);
+        }
         self.with_store(|s| {
-            s.sessions()
+            let workers = s
+                .sessions()
                 .into_iter()
-                .any(|c| c.parent.as_ref().is_some_and(|p| p.chat == *id))
+                .any(|c| c.parent.as_ref().is_some_and(|p| p.chat == *id));
+            let sideways = settings.sideways && s.session(id).is_ok_and(|c| c.parent.is_some());
+            (workers, sideways)
         })
     }
 
     // ---- the tools ----
 
     /// `agents_harnesses`: what a worker can run on.
-    pub async fn team_harnesses(&self, caller: &SessionId) -> Result<String, String> {
+    pub async fn team_harnesses(
+        &self,
+        caller: &SessionId,
+        model_catalog_for: Option<&str>,
+    ) -> Result<String, String> {
         self.live_caller(caller)?;
         let settings = self.team_settings();
         let mut lines = Vec::new();
-        for harness in self.worker_harnesses(&settings) {
-            let models = self.team_models(&harness.id).await;
+        let harnesses = match model_catalog_for {
+            Some(id) => vec![self.worker_harness(id, &settings)?],
+            None => self.worker_harnesses(&settings),
+        };
+        for harness in harnesses {
             let mut line = format!("- {} ({})", harness.id, harness.name);
-            match &models {
-                Some(list) if !list.is_empty() => {
-                    let shown: Vec<String> = list
-                        .iter()
-                        .map(|m| {
-                            let efforts = if m.reasoning_efforts.is_empty() {
-                                String::new()
-                            } else {
-                                format!(" [effort: {}]", m.reasoning_efforts.join(", "))
-                            };
-                            let default = if m.is_default { " (default)" } else { "" };
-                            format!("{}{default}{efforts}", m.model)
-                        })
-                        .collect();
-                    line.push_str(&format!("\n  models: {}", shown.join("; ")));
+            if model_catalog_for.is_some() {
+                let models = self.team_models(&harness.id).await;
+                match &models {
+                    Some(list) if !list.is_empty() => {
+                        let shown: Vec<String> = list
+                            .iter()
+                            .map(|m| {
+                                let efforts = if m.reasoning_efforts.is_empty() {
+                                    String::new()
+                                } else {
+                                    format!(" [effort: {}]", m.reasoning_efforts.join(", "))
+                                };
+                                let default = if m.is_default { " (default)" } else { "" };
+                                format!("{}{default}{efforts}", m.model)
+                            })
+                            .collect();
+                        line.push_str(&format!("\n  models: {}", shown.join("; ")));
+                    }
+                    _ => line.push_str("\n  models: it picks its own default"),
                 }
-                _ => line.push_str("\n  models: it picks its own default"),
             }
             match self.worker_permission(&harness, &settings) {
                 Some(word) => line.push_str(&format!(
@@ -697,11 +719,10 @@ impl Supervisor {
                 "The worker started but could not take its brief ({e}); it was stopped."
             ));
         }
-        Ok(format!(
-            "{}\nStarted a {} worker. It runs on its own; its final message reaches you as its report, behind your current turn if you are busy. Use agents_wait to wait for reports, or carry on.",
-            json!({"agent": worker.id.to_string(), "title": title, "harness": harness.id}),
-            harness.name
-        ))
+        Ok(
+            json!({"agent": worker.id.to_string(), "title": title, "harness": harness.id})
+                .to_string(),
+        )
     }
 
     /// `agents_list`: the caller's own team.
@@ -720,12 +741,28 @@ impl Supervisor {
         ));
         if let Some(parent) = me.parent.as_ref().and_then(|p| tree.get(&p.chat)) {
             out.push(format!(
-                "You were started by {} - \"{}\" ({}, {}). Your final message is your report to it.",
+                "Lead: {} - \"{}\" ({}, {}).",
                 parent.id,
                 name_of(parent),
                 self.harness_name(&parent.harness),
                 state_word(parent.status)
             ));
+            if settings.sideways {
+                let siblings: Vec<_> = tree
+                    .children
+                    .get(&parent.id)
+                    .into_iter()
+                    .flatten()
+                    .filter(|id| *id != caller)
+                    .filter_map(|id| tree.get(id))
+                    .collect();
+                if !siblings.is_empty() {
+                    out.push("Siblings you can message:".into());
+                    for sibling in siblings {
+                        out.push(self.member_line(sibling, &tree, depth));
+                    }
+                }
+            }
         }
         let team = tree.descendants(caller);
         if team.is_empty() {
@@ -940,8 +977,8 @@ impl Supervisor {
         if text.is_empty() {
             return Err("A message needs words.".into());
         }
-        if text.chars().count() > NOTE_LIMIT {
-            return Err(format!("A message is at most {NOTE_LIMIT} characters."));
+        if text.chars().count() > MESSAGE_LIMIT {
+            return Err(format!("A message is at most {MESSAGE_LIMIT} characters."));
         }
         if !target.status.is_alive() {
             return Err(format!(
@@ -1147,10 +1184,10 @@ impl Supervisor {
             head.push_str(&format!(" - {}", one_line(&reason, 300)));
         }
         head.push('.');
-        let body = match last {
-            Some(text) => keep_end(text.trim(), REPORT_LIMIT),
-            None => "(it left no final message)".to_string(),
-        };
+        let body = last
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("(it left no final message)");
         lock_recovering(&self.team.book)
             .last_report
             .insert(*id, now_ms());
@@ -1159,7 +1196,7 @@ impl Supervisor {
             Pending {
                 from: *id,
                 title: name_of(&worker),
-                text: format!("{head}\n\n{body}"),
+                text: excerpt(&format!("{head}\n\n{body}"), REPORT_EXCERPT),
                 queueable,
             },
         )
@@ -1314,9 +1351,7 @@ impl Supervisor {
             }
         } else {
             out.push(format!("{} report(s):", got.len()));
-            for pending in &got {
-                out.push(excerpt(&pending.text, WAIT_EXCERPT));
-            }
+            out.extend(wait_excerpts(&got));
         }
         let team = tree.descendants(caller);
         if !team.is_empty() {
@@ -1548,6 +1583,8 @@ pub struct Offer {
     pub manage: bool,
     /// It has a lead to report to: `agents_report`.
     pub report: bool,
+    /// It may discover and message siblings.
+    pub sideways: bool,
 }
 
 /// A wait in flight: counted while it runs, and anything it was handed but
@@ -1624,24 +1661,20 @@ fn worker_brief(
     brief: &str,
 ) -> String {
     let mut text = format!(
-        "You are a worker in an OpenRemote team. The chat \"{lead}\" ({lead_harness}) started you with the task below. When your turn ends, your final message is sent to the lead as your report, so put the result in it. You work for the lead, so do not ask the user questions; if you are blocked, say so in your final message."
+        "You are a worker in an OpenRemote team led by \"{lead}\" ({lead_harness}). Put your result or blocker in your final reply to the lead."
     );
     if tools.report {
-        text.push_str(
-            " You can send the lead a note without ending your turn with the agents_report tool.",
-        );
+        text.push_str(" Use agents_report if you need the lead during this turn.");
     }
     if tools.spawn {
-        text.push_str(
-            " You can start workers of your own with agents_spawn, within the limits the user set.",
-        );
+        text.push_str(" You can delegate with agents_spawn.");
     }
     if tools.sideways {
-        text.push_str(" You can message the other workers under your lead with agents_message.");
+        text.push_str(" Use agents_list to find siblings you may message.");
     }
     if let Some(folder) = workspace {
         text.push_str(&format!(
-            " You share the folder {} with the lead and any other workers: keep to the files your task names.",
+            " Shared folder: {}. Avoid unrelated edits.",
             folder.display()
         ));
     }
@@ -1714,10 +1747,12 @@ Do the thing."
     fn a_report_keeps_its_first_line_and_the_end_of_its_body() {
         let body = format!("{}\nthe conclusion", "x".repeat(200));
         let text = format!("Report from your worker \"w\":\n\n{body}");
-        let cut = excerpt(&text, 40);
+        let cut = excerpt(&text, 120);
+        assert!(cut.chars().count() <= 120);
         assert!(cut.starts_with("Report from your worker"));
         assert!(cut.contains("the conclusion"));
         assert!(cut.contains("agents_read"));
+        assert_eq!(excerpt(&cut, 110).matches("agents_read").count(), 1);
         assert_eq!(excerpt("short", 40), "short");
     }
 }

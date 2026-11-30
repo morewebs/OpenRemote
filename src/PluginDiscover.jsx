@@ -2,26 +2,32 @@
 // read from their cached catalogs. Opening it fetches any catalog over a
 // day old - nothing refreshes in the background.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   CaretDown,
   CaretUp,
+  FunnelSimple,
   MagnifyingGlass,
   Warning,
   X,
 } from '@phosphor-icons/react'
 import { useConsole } from './state/console.jsx'
+import LoadingIndicator from './LoadingIndicator.jsx'
 import PickerMenu from './PickerMenu.jsx'
 import PluginCard from './PluginCard.jsx'
 import PluginDetailModal from './PluginDetailModal.jsx'
 import {
+  entriesWithSharedTitles,
   groupEntriesByCategory,
   isStale,
   searchEntries,
 } from './plugins.js'
 import { errorCopy } from './error-copy.js'
 
-export default function PluginDiscover({ onInstall }) {
+const EMPTY_CATALOG = []
+
+export default function PluginDiscover({ onInstall, toolbarHost, active }) {
   const { catalog, marketplaces, refreshMarketplace } = useConsole()
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('')
@@ -35,37 +41,14 @@ export default function PluginDiscover({ onInstall }) {
   // nothing still says something here.
   const [refreshError, setRefreshError] = useState(null)
   const [picker, setPicker] = useState(null)
-  const [pickerLeaving, setPickerLeaving] = useState(false)
-  const pickerLeavingRef = useRef(false)
-
-  const hidePicker = () => {
-    if (!picker || pickerLeavingRef.current) return
-    pickerLeavingRef.current = true
-    setPickerLeaving(true)
-    setTimeout(() => {
-      pickerLeavingRef.current = false
-      setPickerLeaving(false)
-      setPicker(null)
-    }, 160)
-  }
-
+  const hidePicker = useCallback(() => setPicker(null), [])
   const openPicker = (kind) => (e) => {
-    if (picker?.kind === kind) {
-      hidePicker()
-      return
-    }
-    if (pickerLeavingRef.current) return
-    const btn = e.currentTarget.getBoundingClientRect()
-    if (btn.width > 0) {
-      setPicker({
-        kind,
-        x: Math.max(8, Math.round(btn.right - 264)),
-        y: Math.round(btn.bottom + 4),
-      })
-      return
-    }
-    setPicker({ kind, x: e.clientX, y: e.clientY })
+    const opener = e.currentTarget
+    setPicker((current) => current?.kind === kind ? null : { kind, opener })
   }
+  useEffect(() => {
+    if (!active) hidePicker()
+  }, [active, hidePicker])
 
   const refreshOne = async (name) => {
     setFetching((curr) => (curr.includes(name) ? curr : [...curr, name]))
@@ -103,7 +86,8 @@ export default function PluginDiscover({ onInstall }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const all = catalog?.entries ?? []
+  const all = catalog?.entries ?? EMPTY_CATALOG
+  const sharedTitles = useMemo(() => entriesWithSharedTitles(all), [all])
   const on = (marketplaces ?? []).filter((m) => m.enabled)
   const failed = on.filter((m) => m.error && !dismissedErrors.has(m.name))
 
@@ -160,47 +144,51 @@ export default function PluginDiscover({ onInstall }) {
     )
   }
 
-  return (
-    <div className="pg-discover-view">
-      <div className="pg-toolbar">
-        <div className="pg-search-box">
-          <MagnifyingGlass size={15} className="pg-search-icon" />
-          <input
-            type="text"
-            className="pg-search-input"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search plugins"
-            spellCheck={false}
-            autoComplete="off"
-            aria-label="Search plugins"
-          />
-          {query && (
-            <button
-              type="button"
-              className="pg-search-clear"
-              onClick={() => setQuery('')}
-              aria-label="Clear search"
-              title="Clear search"
-            >
-              <X size={13} weight="bold" />
-            </button>
-          )}
-        </div>
+  // Keep Discover's query and filters with its results, even though the
+  // controls share the page's navigation rail.
+  const selectedCategory = categoryOptions.find((opt) => opt.value === category)?.label
+  const tools = toolbarHost && active && createPortal(
+    <div className="pg-toolbar" role="search" aria-label="Plugin catalog">
+      <div className="pg-search-box">
+        <MagnifyingGlass size={15} className="pg-search-icon" />
+        <input
+          type="text"
+          className="pg-search-input"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search plugins"
+          spellCheck={false}
+          autoComplete="off"
+          aria-label="Search plugins"
+        />
+        {query && (
+          <button
+            type="button"
+            className="pg-search-clear"
+            onClick={() => setQuery('')}
+            aria-label="Clear search"
+            title="Clear search"
+          >
+            <X size={13} weight="bold" />
+          </button>
+        )}
+      </div>
 
-        {/* Two filters, the console's own dropdown engine: an OS-drawn list
-            could not be searched, keyboard-navigated or themed. */}
+      <div className="pg-filter-group" role="group" aria-label="Filters">
+        <FunnelSimple size={15} className="pg-filter-icon" aria-hidden="true" />
         <button
           type="button"
           className="pg-select"
           data-picker="plugins"
+          data-filtered={Boolean(category) || undefined}
           onClick={openPicker('category')}
           aria-label="Category"
+          aria-description={selectedCategory}
           aria-haspopup="listbox"
           aria-expanded={picker?.kind === 'category'}
         >
-          {categoryOptions.find((opt) => opt.value === category)?.label ?? 'All categories'}
-          <CaretDown size={11} />
+          <span>{selectedCategory ?? 'Category'}</span>
+          <CaretDown size={11} aria-hidden="true" />
         </button>
         {picker?.kind === 'category' && (
           <PickerMenu
@@ -216,9 +204,9 @@ export default function PluginDiscover({ onInstall }) {
               setCategory(id)
               setPicker(null)
             }}
-            leaving={pickerLeaving}
             onClose={hidePicker}
-            anchor={{ left: picker.x, top: picker.y }}
+            opener={picker.opener}
+            align="right"
           />
         )}
 
@@ -226,13 +214,16 @@ export default function PluginDiscover({ onInstall }) {
           type="button"
           className="pg-select"
           data-picker="plugins"
+          data-filtered={Boolean(market) || undefined}
           onClick={openPicker('market')}
           aria-label="Marketplace"
+          aria-description={market || undefined}
           aria-haspopup="listbox"
           aria-expanded={picker?.kind === 'market'}
+          title={market || undefined}
         >
-          {market || 'All marketplaces'}
-          <CaretDown size={11} />
+          <span>{market || 'Marketplace'}</span>
+          <CaretDown size={11} aria-hidden="true" />
         </button>
         {picker?.kind === 'market' && (
           <PickerMenu
@@ -248,14 +239,19 @@ export default function PluginDiscover({ onInstall }) {
               setMarket(id)
               setPicker(null)
             }}
-            leaving={pickerLeaving}
             onClose={hidePicker}
-            anchor={{ left: picker.x, top: picker.y }}
+            opener={picker.opener}
+            align="right"
           />
         )}
-
       </div>
+    </div>,
+    toolbarHost,
+  )
 
+  return (
+    <div className="pg-discover-view">
+      {tools}
       {refreshError && (
         <div className="pg-errors">
           {/* The request never reached the catalogue, so no marketplace record
@@ -322,11 +318,12 @@ export default function PluginDiscover({ onInstall }) {
           {shown.length === 0 ? (
             <p className="pn-empty">No plugins match your search.</p>
           ) : (
-            <div className="pg-grid-2col">
+            <div className="pg-catalog-grid">
               {shown.map((e) => (
                 <PluginCard
                   key={e.id ?? `${e.marketplace ?? ''}:${e.name}`}
                   entry={e}
+                  showSource={sharedTitles.has(e)}
                   onInstall={onInstall}
                   onInspect={setInspectedEntry}
                 />
@@ -342,7 +339,7 @@ export default function PluginDiscover({ onInstall }) {
             </p>
           )}
           {all.length === 0 && fetching.length > 0 && (
-            <p className="pn-empty">Reading the marketplaces' catalogs...</p>
+            <LoadingIndicator label="Reading marketplace catalogs" />
           )}
           {groups.map((group) => {
             const isExpanded = expandedCategories.has(group.category)
@@ -356,11 +353,12 @@ export default function PluginDiscover({ onInstall }) {
                   <h3 className="pg-section-title">{group.label}</h3>
                   <span className="pg-section-count">{group.entries.length}</span>
                 </div>
-                <div className="pg-grid-2col">
+                <div className="pg-catalog-grid">
                   {sliced.map((e) => (
                     <PluginCard
                       key={e.id ?? `${e.marketplace ?? ''}:${e.name}`}
                       entry={e}
+                      showSource={sharedTitles.has(e)}
                       onInstall={onInstall}
                       onInspect={setInspectedEntry}
                     />

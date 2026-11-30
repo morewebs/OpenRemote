@@ -63,6 +63,7 @@ import { errorCopy } from './error-copy.js'
 import { mobileHomeState } from './mobile-home.js'
 import { accountChoice, accountScope, rememberAppAccount, rememberedAppAccount } from './app-accounts.js'
 import { useAppAccounts } from './use-app-accounts.js'
+import { useBack } from './use-back.js'
 
 
 // The harness's own effort word, exactly as the harness spells it: `xhigh`
@@ -335,6 +336,7 @@ export default function NewChat({
   const presetArmWatch = useArmedRow(armedPreset, setArmedPreset)
   const [text, setText, captureDraft] = useComposerDraft(composerKey)
   const [optionsOpen, setOptionsOpen] = useState(false)
+  useBack(isMobile && optionsOpen, () => setOptionsOpen(false))
   // A new chat opens on the next sentence. While the box stays empty the
   // line keeps moving, so a page left sitting does not freeze on one greeting.
   const [greetingIndex, setGreetingIndex] = useState(() => greetingForNewChat())
@@ -527,6 +529,11 @@ export default function NewChat({
       }
       if (cancelled) return
       if (caps) setTargetInventory({ deviceId: target, capabilities: caps })
+      else if (isMobile) {
+        setTargetInventory(current => current?.deviceId === target && current.failed
+          ? current
+          : { deviceId: target, failed: true })
+      }
       if (!(caps?.harnesses ?? []).some((h) => h.available)) {
         timer = setTimeout(attempt, wait)
         wait = Math.min(wait * 2, 15000)
@@ -556,6 +563,8 @@ export default function NewChat({
   const mobileStatus = isMobile ? mobileHomeState({
     machine: targetItem,
     apps: targetCaps?.harnesses ?? null,
+    appsFailed: targetInventory?.deviceId === target && targetInventory?.failed,
+    cloudState: cloud?.state,
     devicesAnswered,
   }) : null
   // The picked harness's own sign-in fact: a harness that isn't signed in
@@ -1624,10 +1633,15 @@ export default function NewChat({
             {mobileStatus.action && (
               <button
                 type="button"
-                onClick={mobileStatus.action === 'machine' ? openPicker('machine') : () => onOpen('machines')}
+                onClick={mobileStatus.action === 'machine' ? openPicker('machine')
+                  : mobileStatus.action === 'retry' ? () => setTargetRevision(revision => revision + 1)
+                  : () => onOpen('machines')}
                 data-picker={mobileStatus.action === 'machine' ? 'machine' : undefined}
               >
-                {mobileStatus.action === 'machine' ? 'Choose a computer' : mobileStatus.kind === 'no-apps' ? 'Manage Apps' : mobileStatus.kind === 'disabled-apps' ? 'View computer' : 'Connect a computer'}
+                {mobileStatus.action === 'retry' ? 'Try again'
+                  : mobileStatus.action === 'machine' ? 'Choose a computer'
+                  : mobileStatus.kind === 'no-apps' ? 'Manage Apps'
+                  : mobileStatus.kind === 'disabled-apps' ? 'View computer' : 'Connect a computer'}
                 <ArrowRight size={16} />
               </button>
             )}

@@ -1,218 +1,203 @@
-/* Pairing a phone by QR code. The code itself is the one light surface in
-   the console: a scanner needs dark-on-white, and a code inverted for the
-   dark theme is a code that does not read. Everything around it is the
-   console's own dark. */
-
-.qr-pair {
-  margin-top: 4px;
+/* The guest invite is the only raised surface. The device roster below it
+   uses flat rows, so access and device status are easy to scan separately. */
+.mobile-shell {
+  width: min(100%, 760px);
+  margin-inline: auto;
+  color: var(--text-1);
+  container-type: inline-size;
 }
 
-/* The one-line note that says which phone just arrived, under the lead. */
-.qr-joined {
-  margin: 12px 0 0;
+.devices.mobile-view {
+  padding: clamp(20px, 4.5vw, 42px) clamp(16px, 5vw, 48px) 40px;
 }
 
-.qr-card {
+.mobile-view .dv-meta {
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.guest-access, .mobile-cloud { margin-top: 28px; }
+
+.guest-section-head, .mobile-cloud-head {
   display: flex;
-  align-items: flex-start;
-  gap: 22px;
-  margin-top: 16px;
-  padding: 18px;
-  width: fit-content;
-  max-width: 100%;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: rgba(255, 255, 255, 0.02);
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 12px;
 }
 
-/* The code is a button, not a picture with a button beside it: the whole
-   square is the target, one click shows the code and a second hides it. It
-   is drawn blurred at first, because the way this screen is used is by
-   pointing a camera at it, and a code drawn sharp the moment the view opens
-   is a code anyone else in the room can read too. No transition: a blur
-   that fades is an animation the reduced-motion switches would have to
-   cover, and a code that is half sharp is a code that is half readable. */
-.qr-tile-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: fit-content;
-}
-
-.qr-tile {
-  display: block;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius);
-  background: transparent;
-  cursor: default;
-  /* The blur bleeds past the code's own square; clipping it keeps the white
-     edge of the square crisp, so a blurred code still reads as a code. */
-  overflow: hidden;
-}
-
-/* The console's amber ring sits at 1px; a code needs it clear of the
-   square, which is white against a white edge. */
-.qr-tile:focus-visible {
-  outline-offset: 4px;
-}
-
-.qr-code.is-blurred {
-  filter: blur(10px);
-}
-
-.qr-hint {
+.guest-section-head h2, .mobile-cloud-head h2, .guest-roster h3, .guest-pair h3 {
   margin: 0;
-  color: var(--text-3);
-  font-size: 12px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.guest-section-head p, .mobile-cloud-head p, .guest-pair p, .guest-empty {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.guest-mark, .mobile-device-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 34px;
+  width: 34px;
+  border-radius: 9px;
+  color: var(--text-2);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.guest-mark { color: var(--accent, #b6a9d1); }
+
+.guest-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+  padding: clamp(14px, 3vw, 22px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--text-1) 4%, var(--bg-app));
+}
+
+.guest-pair--scan {
+  grid-template-columns: minmax(138px, 212px) minmax(0, 1fr);
+  align-items: center;
+}
+
+.guest-code {
+  display: block;
+  width: 100%;
+  max-width: 212px;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.guest-code--fallback {
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  color: #171717;
   text-align: center;
 }
 
-.qr-tile:hover + .qr-hint,
-.qr-tile:focus-visible + .qr-hint {
-  color: var(--text-1);
-}
-
-/* No code on screen: the same square, empty, so the panel keeps its shape
-   whether a code is up or not. */
-.qr-tile--empty {
+.guest-relay, .guest-clock, .guest-status {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 8px;
-}
-
-.qr-tile--empty .qr-hint {
-  max-width: 208px;
-  line-height: 1.5;
-}
-
-.qr-tile--empty:hover .qr-hint {
-  color: var(--text-1);
-}
-
-.qr-blank {
-  width: 208px;
-  height: 208px;
-  border: 1px dashed var(--line);
-  border-radius: var(--radius);
-}
-
-.qr-code {
-  display: block;
-  width: 208px;
-  height: 208px;
-  border-radius: var(--radius);
-  background: #ffffff;
-  /* A code is read by a camera: no shadow, no filter, no smoothing. */
-  image-rendering: pixelated;
-}
-
-.qr-side {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
   gap: 6px;
-  min-width: 220px;
-  padding-top: 2px;
-}
-
-.qr-wait {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin: 0;
   color: var(--text-2);
-  font-size: 12.5px;
-}
-
-/* The dot is the console's shared status language, not a local copy: a
-   waiting state is amber and still, and the breathing green is reserved for
-   something that is actually running. `.dot--waiting` says both. */
-
-.qr-clock {
-  margin: 0;
-  color: var(--text-1);
-  font-family: 'Geist Mono', 'Cascadia Mono', monospace;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.qr-address {
-  margin: 0;
-  max-width: 260px;
-  color: var(--text-2);
-  font-family: 'Geist Mono', 'Cascadia Mono', monospace;
-  font-size: 12.5px;
-  line-height: 1.5;
-  word-break: break-all;
-  user-select: all;
-}
-
-.qr-note {
-  color: var(--green);
-  font-size: 12.5px;
-}
-
-.qr-error {
-  margin: 12px 0 0;
-  max-width: 62ch;
-  color: var(--red, #f87171);
-  font-size: 12.5px;
-  line-height: 1.5;
-}
-
-/* What the daemon has to say about the pairing port: a caution to read, not
-   a failure. The error red is for things that did not work. */
-.qr-notice {
-  margin: 12px 0 0;
-  max-width: 62ch;
-  color: var(--text-2);
-  font-size: 12.5px;
-  line-height: 1.5;
-}
-
-.qr-phones {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 18px 0 0;
-  padding: 0;
-  list-style: none;
-  width: min(640px, 100%);
-}
-
-.qr-phone {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
-
-.qr-phone-icon {
-  display: inline-flex;
-  color: var(--text-3);
-}
-
-.qr-phone-name {
-  color: var(--text-1);
-  font-size: 13px;
-}
-
-.qr-phone-when {
-  margin-right: auto;
-  color: var(--text-3);
   font-size: 12px;
 }
 
-@media (max-width: 720px) {
-  .qr-card {
-    flex-direction: column;
-  }
+.guest-relay { margin-bottom: 8px; color: var(--accent, #b6a9d1); }
 
-  .qr-side {
-    min-width: 0;
-  }
+.guest-pair h3 {
+  font-size: 18px;
+  letter-spacing: -.015em;
+}
+
+.guest-pair p { max-width: 54ch; }
+.guest-pair strong { color: var(--text-1); font-weight: 600; }
+.guest-clock { margin-top: 10px; font-variant-numeric: tabular-nums; }
+
+.guest-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.guest-pair .guest-actions { margin-top: 12px; }
+.guest-actions .pn-btn {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+}
+
+.guest-actions .guest-primary {
+  color: #211a2a;
+  border-color: transparent;
+  background: #dfd5f2;
+}
+
+.guest-actions .guest-primary:hover:not(:disabled) { background: #ebe3fb; }
+.guest-actions .guest-primary .ui-loading, .guest-actions .guest-primary .ui-loading-label { color: inherit; }
+
+.guest-link {
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-app);
+  color: var(--text-1);
+  font: 12px 'Geist Mono', monospace;
+}
+
+.guest-roster { margin-top: 19px; }
+.guest-roster-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  margin-bottom: 5px;
+}
+.guest-roster h3 { font-size: 13px; }
+.guest-empty { margin: 0; }
+
+.guest-feedback {
+  margin: 8px 0 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.guest-feedback.guest-success { color: var(--green); }
+.guest-feedback.guest-error { color: var(--red, #f87171); }
+
+.guest-list, .mobile-cloud-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mobile-device {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 57px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+.mobile-device-copy { flex: 1; min-width: 0; }
+.mobile-device-name, .mobile-device-detail { display: block; overflow-wrap: anywhere; }
+.mobile-device-name { color: var(--text-1); font-size: 13px; font-weight: 600; }
+.mobile-device-detail { color: var(--text-2); font-size: 12px; margin-top: 3px; }
+
+.mobile-cloud {
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.mobile-cloud .pn-list { width: 100%; margin-top: 0; }
+.mobile-cloud-list .mobile-device {
+  border: 0;
+  width: 100%;
+  padding-inline: 8px;
+  background: transparent;
+  text-align: left;
+}
+.mobile-cloud-list li + li { border-top: 1px solid var(--line); }
+.mobile-cloud-list button { border-radius: 8px; }
+.mobile-cloud-list button:hover { background: color-mix(in srgb, var(--text-1) 5%, transparent); }
+.mobile-device-chevron { color: var(--text-2); flex: none; }
+
+@container (max-width: 500px) {
+  .guest-pair--scan { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .guest-pair--scan .guest-code { justify-self: center; }
+  .guest-list .mobile-device { flex-wrap: wrap; }
 }

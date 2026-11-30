@@ -270,12 +270,25 @@ async fn a_project_plugin_runs_only_for_its_own_projects_chats() {
         chat_in(&daemon, loose.path()).await,
     );
     assert_eq!(tool_names(&daemon, &in_a).await, ["wasm-tools__hello"]);
+    let metadata = async |chat: &str| {
+        let reply = call(
+            &daemon,
+            "POST",
+            &format!("/sessions/{chat}/plugins/call"),
+            Some(json!({"name": "plugin_tool_info", "arguments": {"name": "wasm-tools__hello"}})),
+        )
+        .await;
+        assert_eq!(reply.status, 200, "{}", reply.raw);
+        reply.body
+    };
+    assert_ne!(metadata(&in_a).await["isError"], true);
     let result = call_hello(&daemon, &in_a).await;
     assert_eq!(result["content"][0]["text"], "wasm", "{result}");
     for chat in [&in_b, &elsewhere] {
         assert!(tool_names(&daemon, chat).await.is_empty());
         let refused = call_hello(&daemon, chat).await;
         assert_eq!(refused["isError"], true, "{refused}");
+        assert_eq!(metadata(chat).await["isError"], true);
     }
 
     // Someone changes the plugin in the repo: it stops running until this
@@ -287,6 +300,7 @@ async fn a_project_plugin_runs_only_for_its_own_projects_chats() {
     assert_eq!(call(&daemon, "GET", &files, None).await.status, 409);
     assert!(tool_names(&daemon, &in_a).await.is_empty());
     assert_eq!(call_hello(&daemon, &in_a).await["isError"], true);
+    assert_eq!(metadata(&in_a).await["isError"], true);
     let listed = call(&daemon, "GET", "/plugins", None).await;
     assert_eq!(listed.body["found"][0]["why"], "changed", "{}", listed.raw);
     assert_eq!(listed.body["found"][0]["project"], a);

@@ -4,9 +4,10 @@
 // its folder is the chat's own working folder.
 
 import { useEffect, useRef, useState } from 'react'
-import { CaretDown, X } from '@phosphor-icons/react'
+import { CalendarDots, CaretDown, Desktop, LinkSimple, NotePencil, X } from '@phosphor-icons/react'
 import PickerMenu from './PickerMenu.jsx'
 import { useConsole } from './state/console.jsx'
+import { harnessLabel } from './harness-names.js'
 import { findModel, modelDisplayName, prettyModelName } from './model-display.js'
 import { modelMaker } from './model-maker.js'
 import { ModelMark } from './model-marks.jsx'
@@ -23,14 +24,15 @@ import { useDialog } from './dialog-focus.js'
 import { pickable } from './harness-manager.js'
 import { EndpointManagerModal } from './EndpointManager.jsx'
 import { errorCopy } from './error-copy.js'
+import LoadingIndicator from './LoadingIndicator.jsx'
 
 const TRIGGERS = [
-  { id: 'schedule', name: 'On a schedule' },
-  { id: 'webhook', name: 'A webhook' },
+  { id: 'schedule', name: 'Schedule' },
+  { id: 'webhook', name: 'Webhook' },
 ]
 
 const HOURS = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, '0'))
-const MINUTES = ['00', '15', '30', '45']
+const MINUTES = Array.from({ length: 60 }, (_, m) => String(m).padStart(2, '0'))
 
 const CADENCES = [
   { id: 'daily', name: 'Every day' },
@@ -55,8 +57,9 @@ function localDateTime(at) {
 }
 
 export default function AutomationForm({ rule, onClose }) {
-  useBack(true, onClose)
   const panelRef = useRef(null)
+  const nameRef = useRef(null)
+  const saving = useRef(false)
   const {
     capabilities,
     machines,
@@ -73,7 +76,7 @@ export default function AutomationForm({ rule, onClose }) {
   // instead of the form guessing a schedule nobody chose.
   const fromChat = rule?.fromChat === true
   const available = (capabilities?.harnesses ?? []).filter(pickable)
-  const online = (machines ?? []).filter((m) => m.machine.status === 'online')
+  const online = (machines ?? []).filter((m) => m.machine?.status === 'online')
   // Where the rule's own machine stands: no machine (this computer), in the
   // account and online, in the account but asleep, or gone from it. An edit
   // keeps the saved machine: moving a rule to another computer is a choice the
@@ -123,10 +126,9 @@ export default function AutomationForm({ rule, onClose }) {
   const [managingEndpoints, setManagingEndpoints] = useState(false)
 
   const [models, setModels] = useState([])
+  const [modelsPending, setModelsPending] = useState(Boolean(harness))
   // An unreachable daemon must not read as "this harness has no models".
   const [modelsUnavailable, setModelsUnavailable] = useState(false)
-  // What the switch could not carry, said once in the form's own line.
-  const [carryNote, setCarryNote] = useState(null)
   // The harness the form opened with. A rule's model and permission word
   // belong to the rule, so the first run of this effect keeps them: only a
   // switch the person makes asks harness-carry.js what can come along.
@@ -134,12 +136,13 @@ export default function AutomationForm({ rule, onClose }) {
   // A model the switch dropped, held until the new catalog answers: a person
   // who picked Opus should not lose it because the list was still in flight.
   const pendingCarry = useRef(null)
-  const droppedAtSwitch = useRef([])
-  const carryHarnessName = useRef(null)
   useEffect(() => {
     let cancelled = false
     setModelsUnavailable(false)
+    setModelsPending(Boolean(harness))
     if (harness !== harnessAtOpen.current) {
+      setModels([])
+      setEffort(null)
       const next = available.find((h) => h.id === harness) ?? null
       const { kept, dropped } = carrySetup(
         { model, permission },
@@ -148,8 +151,6 @@ export default function AutomationForm({ rule, onClose }) {
       setModel(kept.model)
       setPermission(kept.permission)
       pendingCarry.current = dropped.includes('model') ? model : null
-      droppedAtSwitch.current = dropped
-      carryHarnessName.current = next?.name ?? harness
       harnessAtOpen.current = harness
     }
     if (!harness) {
@@ -160,13 +161,13 @@ export default function AutomationForm({ rule, onClose }) {
       .then((list) => {
         if (cancelled) return
         setModels(list ?? [])
+        setModelsPending(false)
         // The catalog arrived: a model the setup change had to drop comes
         // back if this harness carries the same row.
         const back = restoreFromCatalog(pendingCarry.current, list ?? [])
         if (back) {
           pendingCarry.current = null
           setModel(back)
-          droppedAtSwitch.current = droppedAtSwitch.current.filter((key) => key !== 'model')
         }
       })
       .catch(() => {
@@ -175,6 +176,7 @@ export default function AutomationForm({ rule, onClose }) {
         if (!cancelled) {
           setModels([])
           setModelsUnavailable(true)
+          setModelsPending(false)
         }
       })
     return () => {
@@ -182,13 +184,6 @@ export default function AutomationForm({ rule, onClose }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [harness])
-
-  // A model switch can leave an effort word the new row does not offer.
-  // Drop it rather than save a tier the harness cannot run.
-  useEffect(() => {
-    if (effort && !efforts.includes(effort)) setEffort(null)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, models])
 
   // The fields as they were when the form opened, taken once on the first
   // render. `dirty` is then a comparison, not a flag each setter has to
@@ -199,12 +194,10 @@ export default function AutomationForm({ rule, onClose }) {
   const dirty = formDiffers(fields, opened.current)
   const [closeHint, setCloseHint] = useState(false)
 
-  // Closing the form by the way out is still a cancel; closing it by the
-  // backdrop or by Esc is the accident this guard exists for. A half-written
-  // rule is not something a stray click should be able to delete, so the two
-  // silent ways out stand down while there is anything to lose, and say which
-  // button does discard on purpose.
+  // Incidental dismissal must not discard a half-written rule. Cancel is
+  // the explicit way out.
   const requestClose = () => {
+    if (saving.current) return
     if (dirty) {
       setCloseHint(true)
       return
@@ -217,15 +210,23 @@ export default function AutomationForm({ rule, onClose }) {
   // so the half-written rule is never closed by the key that closed it. Every
   // dialog shares the plumbing in dialog-focus.js: focus in, Tab kept inside,
   // the app inert behind, focus back on the opener.
+  useBack(true, () => { if (!saving.current) onClose() })
   useDialog(panelRef, requestClose, { esc: !picker })
+  useEffect(() => { nameRef.current?.focus({ preventScroll: true }) }, [])
 
   const currentHarness = available.find((h) => h.id === harness)
+  const appName = currentHarness?.name ?? (harness ? harnessLabel(harness, capabilities?.harnesses) : null)
   // The picked model's own effort tiers. The picker exists only when the
   // model offers tiers, and a saved word the model no longer carries is
   // neither shown nor saved.
   const currentModel =
     (model ? findModel(models, model) : models.find((m) => m.is_default)) ?? null
   const efforts = currentModel?.reasoning_efforts ?? []
+  const modelName = model ? modelDisplayName(models, model) : 'App default'
+  const maker = modelMaker(harness, currentModel?.model, currentModel?.resolved_model)
+  const permissionName = (currentHarness?.permission_modes ?? [])
+    .find((word) => (word.w ?? word) === permission)?.l ?? permission ?? 'App default'
+  const effortName = chosenEffort(effort, efforts) ?? 'Model default'
   // A saved interval outside the form's four choices still shows itself.
   const cadenceOptions = CADENCES.some((option) => option.id === cadence)
     ? CADENCES
@@ -256,22 +257,20 @@ export default function AutomationForm({ rule, onClose }) {
         ]
       : []),
   ]
-  // The two halves of the rule's time, as its pickers show them: a saved
-  // minute the list does not carry reads as 00, which is what picking from
-  // that list would have written.
-  const [hour, savedMinute] = splitTime(time)
-  const minute = MINUTES.includes(savedMinute) ? savedMinute : '00'
-  // One online machine cannot be chosen - the field still saves its id.
-  const oneMachine = online.length <= 1
+  // Keep exact minutes on rules drafted from text or stored by another client.
+  const [hour, minute] = splitTime(time)
   // The registered project whose folder the rule's workspace is - the
   // picker's preselection; a rule whose folder no project holds (one
   // saved before projects) keeps its folder as-is.
   const matchedProject =
     (projects ?? []).find((p) => p.folders.includes(workspace)) ?? null
+  const workspaceName = matchedProject ? projectName(matchedProject) : workspace
   const noProjects = (projects ?? []).length === 0
   const onceAt = once === localDateTime(rule?.trigger?.once_at) && rule?.trigger?.once_at != null
     ? rule.trigger.once_at
     : Date.parse(once)
+  const validTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(time)
+  const validOnce = Number.isFinite(onceAt) && (onceAt === rule?.trigger?.once_at || onceAt > Date.now())
   const ready =
     name.trim() &&
     task.trim() &&
@@ -279,13 +278,14 @@ export default function AutomationForm({ rule, onClose }) {
     harness &&
     machineId &&
     !machineGone &&
-    (kind !== 'schedule' || cadence !== 'daily' || time.trim()) &&
-    (kind !== 'schedule' || cadence !== 'once' || Number.isFinite(onceAt))
+    (kind !== 'schedule' || cadence !== 'daily' || validTime) &&
+    (kind !== 'schedule' || cadence !== 'once' || validOnce)
 
   const openPicker = (kind_) => (e) => setPicker({ kind: kind_, x: e.clientX, y: e.clientY })
 
   const save = async () => {
-    if (!ready || busy) return
+    if (!ready || saving.current) return
+    saving.current = true
     setBusy(true)
     setError(null)
     try {
@@ -304,7 +304,8 @@ export default function AutomationForm({ rule, onClose }) {
               },
         harness,
         model: model ?? undefined,
-        effort: chosenEffort(effort, efforts),
+        effort: (modelsPending || modelsUnavailable) && harness === rule?.harness && model === (rule?.model ?? null)
+          ? effort ?? undefined : chosenEffort(effort, efforts),
         permission_mode: permission ?? undefined,
         workspace: workspace.trim(),
         machine: machineId,
@@ -315,14 +316,19 @@ export default function AutomationForm({ rule, onClose }) {
       onClose()
     } catch (err) {
       setError(errorCopy(err))
+    } finally {
+      saving.current = false
       setBusy(false)
     }
   }
 
-  const hookUrl =
-    kind === 'webhook' && rule?.trigger?.key && api?.url
-      ? `${api.url}/hooks/${rule.id}?key=${rule.trigger.key}`
-      : null
+  const hasHook = kind === 'webhook' && rule?.trigger?.key && api?.url
+  const missing = !name.trim() ? 'Give the rule a name.'
+    : !task.trim() ? 'Write the task for the chat.'
+    : !workspace.trim() ? 'Choose a project.'
+    : !harness ? 'Choose an App.'
+    : machineGone || !machineId ? 'Choose a machine.'
+    : cadence === 'once' ? 'Choose a future date and time.' : 'Choose a valid time.'
 
   return (
     <div
@@ -331,293 +337,214 @@ export default function AutomationForm({ rule, onClose }) {
         if (e.target === e.currentTarget) requestClose()
       }}
     >
-      <div className="dv-modal dv-modal--form af-modal" ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={editing ? 'Edit automation' : 'New automation'}>
-        <div className="dv-modal-head">
-          <h2 className="dv-modal-title">{editing ? 'Edit automation' : 'New automation'}</h2>
-          {editing && (
-            <button
-              className={`am-switch${enabled ? ' on' : ''}`}
-              role="switch"
-              aria-checked={enabled}
-              onClick={() => setEnabled((v) => !v)}
-              title={enabled ? 'Enabled' : 'Disabled'}
-            />
-          )}
-          <button className="dv-modal-close" onClick={onClose} title="Close">
-            <X size={14} weight="bold" />
+      <div className="dv-modal af-modal" ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="af-title" aria-busy={busy}>
+        <header className="am-modal-head">
+          <div>
+            <h2 id="af-title">{editing ? 'Edit rule' : 'Create rule'}</h2>
+            <p>Choose what starts the chat, where it runs, and what it does.</p>
+          </div>
+          <button type="button" className="dv-modal-close" onClick={requestClose} disabled={busy} aria-label="Close editor">
+            <X size={16} aria-hidden="true" />
           </button>
-        </div>
+        </header>
 
-        <label className="af-name">
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Name the rule"
-            spellCheck={false}
-            aria-label="Rule name"
-            // The dialog would otherwise hand the keyboard to its own close
-            // button, and the first word a person types would go nowhere.
-            autoFocus
-          />
-        </label>
+        <div className="am-modal-body af-body">
+          <label className="af-name">
+            <span>Rule name</span>
+            <input ref={nameRef} value={name} onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Morning project digest" spellCheck={false} autoFocus />
+          </label>
 
-        {/* Where the values came from, and what is still the person's to
-            choose. It rewrites itself as they work, so it never asks for
-            something they have already picked. */}
-        {fromChat && (
-          <p className="af-when-note">
-            {jobSourceLine({
-              shortened: rule?.shortened === true,
-              needsProject: !workspace.trim() && (projects ?? []).length > 0,
-              when: kind,
-              timed: Boolean(time.trim()),
-            })}
-          </p>
-        )}
+          {/* Where the values came from, and what is still the person's to
+              choose. It rewrites itself as they work, so it never asks for
+              something they have already picked. */}
+          {fromChat && (
+            <p className="af-when-note">
+              {jobSourceLine({
+                shortened: rule?.shortened === true,
+                needsProject: !workspace.trim() && (projects ?? []).length > 0,
+                when: kind,
+                timed: Boolean(time.trim()),
+              })}
+            </p>
+          )}
 
-        <div className="af-section">
-          <div className="af-label">When</div>
-          <div className="af-trigger-row">
-            <div className="af-chips">
-              {TRIGGERS.map((t) => (
-                <button
-                  key={t.id}
-                  className={`af-chip${kind === t.id ? ' on' : ''}`}
-                  aria-pressed={kind === t.id}
-                  onClick={() => setKind(t.id)}
-                >
-                  {t.name}
-                </button>
-              ))}
-            </div>
-            {kind === 'schedule' && (
-              <div className="af-then-cell">
-                <button
-                  type="button"
-                  className="af-pick"
-                  aria-haspopup="listbox"
-                  aria-expanded={picker?.kind === 'cadence'}
-                  onClick={openPicker('cadence')}
-                  title="How often the rule fires"
-                >
-                  {cadenceOptions.find((option) => option.id === cadence)?.name}
-                  <CaretDown size={10} />
-                </button>
-                {picker?.kind === 'cadence' && (
-                  <PickerMenu
-                    label="Cadence"
-                    searchPlaceholder="Search cadences"
-                    items={cadenceOptions}
-                    groups={null}
-                    selectedId={cadence}
-                    onChoose={(id) => {
-                      setCadence(id)
-                      setPicker(null)
-                    }}
-                    onClose={() => setPicker(null)}
-                    anchor={{ left: picker.x, top: picker.y }}
-                  />
-                )}
+          <section className="af-section" aria-labelledby="af-trigger-title">
+            <h3 id="af-trigger-title"><CalendarDots size={17} aria-hidden="true" /> Trigger</h3>
+            <div className="af-trigger-row">
+              <div className="af-chips" role="group" aria-label="Trigger type">
+                {TRIGGERS.map((t) => (
+                  <button
+                    key={t.id}
+                    className={`af-chip${kind === t.id ? ' on' : ''}`}
+                    aria-pressed={kind === t.id}
+                    onClick={() => setKind(t.id)}
+                  >
+                    {t.id === 'schedule' ? <CalendarDots size={15} aria-hidden="true" /> : <LinkSimple size={15} aria-hidden="true" />}
+                    {t.name}
+                  </button>
+                ))}
               </div>
-            )}
-            {kind === 'schedule' && cadence === 'daily' && (
-              <span className="af-time">
-                {/* Two pickers, one kind each: an hour open on the clock
-                    never answers for the minute beside it. A draft read off
-                    a chat has no time yet, and says so instead of showing a
-                    schedule nobody chose; picking the hour starts it. */}
-                {time ? (
-                  <>
+              {kind === 'schedule' && (
+                <div className="af-then-cell">
+                  <button
+                    type="button"
+                    className="af-pick"
+                    aria-haspopup="listbox"
+                    aria-expanded={picker?.kind === 'cadence'}
+                    onClick={openPicker('cadence')}
+                    title="How often the rule fires"
+                  >
+                    {cadenceOptions.find((option) => option.id === cadence)?.name}
+                    <CaretDown size={10} />
+                  </button>
+                  {picker?.kind === 'cadence' && (
+                    <PickerMenu
+                      label="Cadence"
+                      searchPlaceholder="Search cadences"
+                      items={cadenceOptions}
+                      groups={null}
+                      selectedId={cadence}
+                      onChoose={(id) => {
+                        setCadence(id)
+                        setPicker(null)
+                      }}
+                      onClose={() => setPicker(null)}
+                      anchor={{ left: picker.x, top: picker.y }}
+                    />
+                  )}
+                </div>
+              )}
+              {kind === 'schedule' && cadence === 'daily' && (
+                <span className="af-time">
+                  {/* Two pickers, one kind each: an hour open on the clock
+                      never answers for the minute beside it. A draft read off
+                      a chat has no time yet, and says so instead of showing a
+                      schedule nobody chose; picking the hour starts it. */}
+                  {validTime ? (
+                    <>
+                      <button
+                        type="button"
+                        aria-label="Hour"
+                        aria-haspopup="listbox"
+                        aria-expanded={picker?.kind === 'hour'}
+                        onClick={openPicker('hour')}
+                      >
+                        {hour}
+                        <CaretDown size={10} />
+                      </button>
+                      <span className="af-time-colon" aria-hidden="true">:</span>
+                      <button
+                        type="button"
+                        aria-label="Minute"
+                        aria-haspopup="listbox"
+                        aria-expanded={picker?.kind === 'minute'}
+                        onClick={openPicker('minute')}
+                      >
+                        {minute}
+                        <CaretDown size={10} />
+                      </button>
+                    </>
+                  ) : (
                     <button
                       type="button"
-                      aria-label="Hour"
+                      className="af-time-empty"
+                      aria-label="Time"
                       aria-haspopup="listbox"
                       aria-expanded={picker?.kind === 'hour'}
                       onClick={openPicker('hour')}
                     >
-                      {hour}
+                      Pick a time
                       <CaretDown size={10} />
                     </button>
-                    <span className="af-time-colon" aria-hidden="true">:</span>
-                    <button
-                      type="button"
-                      aria-label="Minute"
-                      aria-haspopup="listbox"
-                      aria-expanded={picker?.kind === 'minute'}
-                      onClick={openPicker('minute')}
-                    >
-                      {minute}
-                      <CaretDown size={10} />
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    className="af-time-empty"
-                    aria-label="Time"
-                    aria-haspopup="listbox"
-                    aria-expanded={picker?.kind === 'hour'}
-                    onClick={openPicker('hour')}
-                  >
-                    Pick a time
-                    <CaretDown size={10} />
-                  </button>
-                )}
-                {picker?.kind === 'hour' && (
-                  <PickerMenu
-                    label="Hour"
-                    searchPlaceholder="Search hours"
-                    items={HOURS.map((h) => ({ id: h, name: h }))}
-                    groups={null}
-                    selectedId={hour}
-                    onChoose={(id) => {
-                      setTime(`${id}:${minute}`)
-                      setPicker(null)
-                    }}
-                    onClose={() => setPicker(null)}
-                    anchor={{ left: picker.x, top: picker.y }}
-                  />
-                )}
-                {picker?.kind === 'minute' && (
-                  <PickerMenu
-                    label="Minute"
-                    searchPlaceholder="Search minutes"
-                    items={MINUTES.map((m) => ({ id: m, name: m }))}
-                    groups={null}
-                    selectedId={minute}
-                    onChoose={(id) => {
-                      setTime(`${hour}:${id}`)
-                      setPicker(null)
-                    }}
-                    onClose={() => setPicker(null)}
-                    anchor={{ left: picker.x, top: picker.y }}
-                  />
-                )}
-              </span>
-            )}
-            {kind === 'schedule' && cadence === 'once' && (
-              <input
-                className="af-date"
-                type="datetime-local"
-                aria-label="Run date and time"
-                value={once}
-                onChange={(event) => setOnce(event.target.value)}
-              />
-            )}
-          </div>
-          {/* The daemon reads the local clock and arms a daily rule for its
-              exact minute (supervisor.rs, schedule_due): a minute it was not
-              running for is skipped, never caught up. An interval counts
-              from the last run, so a gap ends in one run, not several. */}
-          {kind === 'schedule' && (
-            <p className="af-when-note">
-              {cadence === 'daily'
-                ? "Uses this computer's clock. If OpenRemote is closed or the computer is asleep at that time, that day's run is skipped."
-                : cadence === 'once'
-                  ? 'Runs once, then switches off. Run now uses up the scheduled run.'
-                  : 'Counts from the start of the last run. If a run is still active, the rule waits.'}
-            </p>
-          )}
-          {kind === 'webhook' && (
-            <p className="af-when-note">
-              {hookUrl
-                ? 'The address changes each time OpenRemote starts. Copy the current one from '
-                  + 'this rule in the Automations list; it only works on this computer, and the '
-                  + 'key in it acts as a password.'
-                : 'The hook URL appears on the rule once it is saved.'}
-            </p>
-          )}
-        </div>
-
-        <div className="af-section">
-          <div className="af-label">Chat</div>
-          <div className="af-then">
-            <div className="af-then-cell">
-              <button
-                className="af-pick"
-                data-unset={!currentHarness || undefined}
-                onClick={openPicker('harness')}
-                aria-haspopup="listbox"
-                aria-expanded={picker?.kind === 'harness'}
-              >
-                {currentHarness?.name ?? 'No app installed'}
-              </button>
-              {picker?.kind === 'harness' && (
-                <PickerMenu
-                  label="App"
-                  searchPlaceholder="Search apps"
-                  items={available.map((h) => ({ id: h.id, name: h.name }))}
-                  groups={null}
-                  selectedId={harness ?? ''}
-                  onChoose={(id) => {
-                    setHarness(id)
-                    setPicker(null)
-                  }}
-                  onClose={() => setPicker(null)}
-                  anchor={{ left: picker.x, top: picker.y }}
+                  )}
+                  {picker?.kind === 'hour' && (
+                    <PickerMenu
+                      label="Hour"
+                      searchPlaceholder="Search hours"
+                      items={HOURS.map((h) => ({ id: h, name: h }))}
+                      groups={null}
+                      selectedId={hour}
+                      onChoose={(id) => {
+                        setTime(`${id}:${minute}`)
+                        setPicker(null)
+                      }}
+                      onClose={() => setPicker(null)}
+                      anchor={{ left: picker.x, top: picker.y }}
+                    />
+                  )}
+                  {picker?.kind === 'minute' && (
+                    <PickerMenu
+                      label="Minute"
+                      searchPlaceholder="Search minutes"
+                      items={MINUTES.map((m) => ({ id: m, name: m }))}
+                      groups={null}
+                      selectedId={minute}
+                      onChoose={(id) => {
+                        setTime(`${hour}:${id}`)
+                        setPicker(null)
+                      }}
+                      onClose={() => setPicker(null)}
+                      anchor={{ left: picker.x, top: picker.y }}
+                    />
+                  )}
+                </span>
+              )}
+              {kind === 'schedule' && cadence === 'once' && (
+                <input
+                  className="af-date"
+                  type="datetime-local"
+                  aria-label="Run date and time"
+                  value={once}
+                  onChange={(event) => setOnce(event.target.value)}
                 />
               )}
             </div>
-            {(currentHarness?.permission_modes ?? []).length > 0 && (
-              <div className="af-then-cell">
-                <button
-                  className="af-pick"
-                  data-unset={!permission || undefined}
-                  onClick={openPicker('permission')}
-                  aria-haspopup="listbox"
-                  aria-expanded={picker?.kind === 'permission'}
-                  title="What the app may do without asking when the rule fires"
-                >
-                  {permission ?? 'Permission'}
-                </button>
-                {picker?.kind === 'permission' && (
-                  <PickerMenu
-                    label="Permission"
-                    searchPlaceholder="Search permission words"
-                    items={(currentHarness?.permission_modes ?? []).map((word) => ({
-                      id: word.w ?? word,
-                      name: word.l ?? word.w ?? word,
-                    }))}
-                    groups={null}
-                    selectedId={permission ?? ''}
-                    onChoose={(id) => {
-                      setPermission(id)
-                      setPicker(null)
-                    }}
-                    onClose={() => setPicker(null)}
-                    anchor={{ left: picker.x, top: picker.y }}
-                    renderSubline={(item) =>
-                      item.id === currentHarness?.default_permission ? (
-                        <span className="nc-item-sub">
-                          {currentHarness?.name} runs this by default
-                        </span>
-                      ) : null
-                    }
-                  />
-                )}
-              </div>
+            {/* The daemon reads the local clock and arms a daily rule for its
+                exact minute (supervisor.rs, schedule_due): a minute it was not
+                running for is skipped, never caught up. An interval counts
+                from the last run, so a gap ends in one run, not several. */}
+            {kind === 'schedule' && (
+              <p className="af-when-note">
+                {cadence === 'daily'
+                  ? "Uses this computer's clock. If OpenRemote is closed or the computer is asleep at that time, that day's run is skipped."
+                  : cadence === 'once'
+                    ? 'Runs once, then switches off. Run now uses up the scheduled run.'
+                    : 'Counts from the start of the last run. If a run is still active, the rule waits.'}
+              </p>
             )}
-            {efforts.length > 0 && (
+            {kind === 'webhook' && (
+              <p className="af-when-note">
+                {hasHook
+                  ? 'Reveal the current address in the rule details. It only works on this computer and changes when OpenRemote restarts.'
+                  : 'Save the rule to get a local webhook URL.'}
+              </p>
+            )}
+          </section>
+
+          <section className="af-section" aria-labelledby="af-destination-title">
+            <h3 id="af-destination-title"><Desktop size={17} aria-hidden="true" /> Destination</h3>
+            <div className="af-then">
               <div className="af-then-cell">
+                <span className="af-label">App</span>
                 <button
-                  className="af-pick"
-                  data-unset={!chosenEffort(effort, efforts) || undefined}
-                  onClick={openPicker('effort')}
+                  className="af-pick" aria-label={appName ? `App: ${appName}` : 'Choose App'}
+                  onClick={openPicker('harness')}
                   aria-haspopup="listbox"
-                  aria-expanded={picker?.kind === 'effort'}
-                  title="How hard the app should think when the rule fires"
+                  aria-expanded={picker?.kind === 'harness'}
                 >
-                  {chosenEffort(effort, efforts) ?? 'Effort'}
+                  <span>{appName ?? 'Choose App'}</span>
+                  <CaretDown size={12} aria-hidden="true" />
                 </button>
-                {picker?.kind === 'effort' && (
+                {picker?.kind === 'harness' && (
                   <PickerMenu
-                    label="Effort"
-                    searchPlaceholder="Search effort tiers"
-                    items={efforts.map((tier) => ({ id: tier, name: tier }))}
+                    label="App"
+                    searchPlaceholder="Search apps"
+                    items={available.map((h) => ({ id: h.id, name: h.name }))}
                     groups={null}
-                    selectedId={chosenEffort(effort, efforts) ?? ''}
+                    selectedId={harness ?? ''}
                     onChoose={(id) => {
-                      setEffort(id)
+                      setHarness(id)
                       setPicker(null)
                     }}
                     onClose={() => setPicker(null)}
@@ -625,77 +552,72 @@ export default function AutomationForm({ rule, onClose }) {
                   />
                 )}
               </div>
-            )}
-            {models.length > 0 && (
+              {models.length > 0 && (
+                <div className="af-then-cell">
+                  <span className="af-label">Model</span>
+                  <button
+                    className="af-pick" aria-label={`Model: ${modelName}`}
+                    onClick={openPicker('model')}
+                    aria-haspopup="listbox"
+                    aria-expanded={picker?.kind === 'model'}
+                  >
+                    {maker && <ModelMark maker={maker} size={14} />}
+                    <span>{modelName}</span>
+                    <CaretDown size={12} aria-hidden="true" />
+                  </button>
+                  {picker?.kind === 'model' && (
+                    <PickerMenu
+                      label="Model"
+                      searchPlaceholder="Search models"
+                      items={[{ id: '', name: 'App default' }, ...models.map((m) => ({
+                        id: m.model,
+                        name: prettyModelName(m.display_name ?? m.model),
+                        resolved_model: m.resolved_model,
+                      }))]}
+                      groups={null}
+                      selectedId={model ?? ''}
+                      onChoose={(id) => {
+                        setModel(id || null)
+                        if (id !== (model ?? '')) {
+                          const next = id ? findModel(models, id) : models.find((m) => m.is_default)
+                          setEffort(chosenEffort(effort, next?.reasoning_efforts) ?? null)
+                        }
+                        setPicker(null)
+                      }}
+                      onClose={() => setPicker(null)}
+                      anchor={{ left: picker.x, top: picker.y }}
+                      renderIcon={(m) => m.id && (
+                        <ModelMark maker={modelMaker(harness, m.id, m.resolved_model)} size={14} />
+                      )}
+                      footer={
+                        currentHarness?.custom_endpoint_supported ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPicker(null)
+                              // open the endpoint manager for this harness on the
+                              // same machine the rule will run on
+                              setManagingEndpoints(true)
+                            }}
+                          >
+                            Manage models…
+                          </button>
+                        ) : null
+                      }
+                    />
+                  )}
+                </div>
+              )}
               <div className="af-then-cell">
+                <span className="af-label">Machine</span>
                 <button
-                  className="af-pick"
-                  onClick={openPicker('model')}
-                  aria-haspopup="listbox"
-                  aria-expanded={picker?.kind === 'model'}
-                >
-                  {(() => {
-                    // The shown model's own maker mark - the chosen
-                    // one, else the harness's default row.
-                    const row =
-                      (model && findModel(models, model)) ?? models.find((m) => m.is_default) ?? null
-                    const maker = modelMaker(harness, row?.model, row?.resolved_model)
-                    return maker ? <ModelMark maker={maker} size={14} /> : null
-                  })()}
-                  {model ? modelDisplayName(models, model) : `${currentHarness?.name} default`}
-                </button>
-                {picker?.kind === 'model' && (
-                  <PickerMenu
-                    label="Model"
-                    searchPlaceholder="Search models"
-                    items={models.map((m) => ({
-                      id: m.model,
-                      name: prettyModelName(m.display_name ?? m.model),
-                      resolved_model: m.resolved_model,
-                    }))}
-                    groups={null}
-                    selectedId={model ?? ''}
-                    onChoose={(id) => {
-                      setModel(id)
-                      setPicker(null)
-                    }}
-                    onClose={() => setPicker(null)}
-                    anchor={{ left: picker.x, top: picker.y }}
-                    renderIcon={(m) => (
-                      <ModelMark maker={modelMaker(harness, m.id, m.resolved_model)} size={14} />
-                    )}
-                    footer={
-                      currentHarness?.custom_endpoint_supported ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPicker(null)
-                            // open the endpoint manager for this harness on the
-                            // same machine the rule will run on
-                            setManagingEndpoints(true)
-                          }}
-                        >
-                          Manage models…
-                        </button>
-                      ) : null
-                    }
-                  />
-                )}
-              </div>
-            )}
-            {/* The picker is hidden when there is nothing to choose between,
-                except when the rule's own machine has left the account: then it
-                is the only way to answer the refusal, so it has to be there. */}
-            {(!oneMachine || machineGone) && (
-              <div className="af-then-cell">
-                <button
-                  className="af-pick"
-                  data-unset={!currentMachine || undefined}
+                  className="af-pick" aria-label={machineName ? `Machine: ${machineName}` : 'Choose machine'}
                   onClick={openPicker('machine')}
                   aria-haspopup="listbox"
                   aria-expanded={picker?.kind === 'machine'}
                 >
-                  {machineName ? <span className="pv">{machineName}</span> : 'No machine online'}
+                  {machineName ? <span className="pv">{machineName}</span> : <span>Choose machine</span>}
+                  <CaretDown size={12} aria-hidden="true" />
                 </button>
                 {picker?.kind === 'machine' && (
                   <PickerMenu
@@ -713,100 +635,168 @@ export default function AutomationForm({ rule, onClose }) {
                   />
                 )}
               </div>
+              <div className="af-then-cell">
+                <span className="af-label">Project</span>
+                <button
+                  type="button"
+                  className="af-pick"
+                  onClick={openPicker('project')}
+                  aria-haspopup="listbox" aria-label={workspaceName ? `Project: ${workspaceName}` : 'Choose project'}
+                  aria-expanded={picker?.kind === 'project'}
+                >
+                  {workspaceName ? <span className="pv" title={workspace}>{workspaceName}</span> : <span>Choose project</span>}
+                  <CaretDown size={12} aria-hidden="true" />
+                </button>
+                {picker?.kind === 'project' && (
+                  <PickerMenu
+                    label="Project"
+                    searchPlaceholder="Search projects"
+                    wide
+                    items={(projects ?? []).map((p) => ({ id: p.folders[0], name: projectName(p), veiled: true }))}
+                    groups={null}
+                    selectedId={workspace ?? ''}
+                    onChoose={(id) => {
+                      setWorkspace(id)
+                      setPicker(null)
+                    }}
+                    onClose={() => setPicker(null)}
+                    anchor={{ left: picker.x, top: picker.y }}
+                    renderSubline={(item) => <span className="nc-item-sub pv">{item.id}</span>}
+                  />
+                )}
+              </div>
+            </div>
+            {modelsPending && <LoadingIndicator label="Loading models" size="small" className="af-loading" />}
+            {modelsUnavailable && (
+              <p className="af-when-note" role="status">
+                The model list did not load.
+              </p>
             )}
-          </div>
-          {(carryNote || modelsUnavailable) && (
-            <p className="af-when-note" role="status">
-              {carryNote ?? 'The model list did not load: the app may still be starting.'}
-            </p>
-          )}
-          {machineGone && (
-            // The rule's machine left the account: the save keeps it by default,
-            // so it is refused until the person picks where the rule should run.
-            // Moving a rule is never something a save does on its own.
-            <p className="af-when-note" role="status">
-              The machine this rule ran on is no longer in your account. Pick where it should run
-              before saving.
-            </p>
-          )}
-          <div className="af-workspace">
-            <span className="af-label">Project</span>
-            <span className="af-workspace-row">
-              <button
-                type="button"
-                className="af-pick"
-                data-unset={noProjects || undefined}
-                onClick={openPicker('project')}
-                aria-haspopup="listbox"
-                aria-expanded={picker?.kind === 'project'}
-              >
-                {matchedProject ? <span className="pv">{projectName(matchedProject)}</span> : 'No project yet'}
-              </button>
-              {picker?.kind === 'project' && (
-                <PickerMenu
-                  label="Project"
-                  searchPlaceholder="Search projects"
-                  wide
-                  items={(projects ?? []).map((p) => ({ id: p.folders[0], name: projectName(p), veiled: true }))}
-                  groups={null}
-                  selectedId={workspace ?? ''}
-                  onChoose={(id) => {
-                    setWorkspace(id)
-                    setPicker(null)
-                  }}
-                  onClose={() => setPicker(null)}
-                  anchor={{ left: picker.x, top: picker.y }}
-                  renderSubline={(item) => <span className="nc-item-sub pv">{item.id}</span>}
-                />
+            {machineGone && (
+              // The rule's machine left the account: the save keeps it by default,
+              // so it is refused until the person picks where the rule should run.
+              // Moving a rule is never something a save does on its own.
+              <p className="af-when-note" role="status">
+                The machine this rule ran on is no longer in your account. Pick where it should run before saving.
+              </p>
+            )}
+            {noProjects && !workspace && (
+              <p className="af-when-note">
+                No projects yet - add one from the home screen's Add project button.
+              </p>
+            )}
+          </section>
+
+          <section className="af-section" aria-labelledby="af-task-title">
+            <h3 id="af-task-title"><NotePencil size={17} aria-hidden="true" /> <label htmlFor="af-task">Task</label></h3>
+            <textarea id="af-task"
+              className="af-task"
+              value={task}
+              onChange={(e) => setTask(e.target.value)}
+              placeholder="Write the first message the App should receive."
+              spellCheck={false}
+            />
+          </section>
+
+          <details className="af-advanced">
+            <summary tabIndex={0}>Advanced settings</summary>
+            <div className="af-advanced-body">
+              {((currentHarness?.permission_modes ?? []).length > 0 || efforts.length > 0) && (
+                <div className="af-then">
+                  {(currentHarness?.permission_modes ?? []).length > 0 && (
+                    <div className="af-then-cell">
+                      <span className="af-label">Permission</span>
+                      <button
+                        className="af-pick" aria-label={`Permission: ${permissionName}`}
+                        onClick={openPicker('permission')}
+                        aria-haspopup="listbox"
+                        aria-expanded={picker?.kind === 'permission'}
+                        title="What the app may do without asking when the rule fires"
+                      >
+                        <span>{permissionName}</span>
+                        <CaretDown size={12} aria-hidden="true" />
+                      </button>
+                      {picker?.kind === 'permission' && (
+                        <PickerMenu
+                          label="Permission"
+                          searchPlaceholder="Search permission words"
+                          items={[{ id: '', name: 'App default' }, ...(currentHarness?.permission_modes ?? []).map((word) => ({
+                            id: word.w ?? word,
+                            name: word.l ?? word.w ?? word,
+                          }))]}
+                          groups={null}
+                          selectedId={permission ?? ''}
+                          onChoose={(id) => {
+                            setPermission(id || null)
+                            setPicker(null)
+                          }}
+                          onClose={() => setPicker(null)}
+                          anchor={{ left: picker.x, top: picker.y }}
+                          renderSubline={(item) =>
+                            item.id === currentHarness?.default_permission ? (
+                              <span className="nc-item-sub">
+                                {currentHarness?.name} runs this by default
+                              </span>
+                            ) : null
+                          }
+                        />
+                      )}
+                    </div>
+                  )}
+                  {efforts.length > 0 && (
+                    <div className="af-then-cell">
+                      <span className="af-label">Effort</span>
+                      <button
+                        className="af-pick" aria-label={`Effort: ${effortName}`}
+                        onClick={openPicker('effort')}
+                        aria-haspopup="listbox"
+                        aria-expanded={picker?.kind === 'effort'}
+                        title="How hard the app should think when the rule fires"
+                      >
+                        <span>{effortName}</span>
+                        <CaretDown size={12} aria-hidden="true" />
+                      </button>
+                      {picker?.kind === 'effort' && (
+                        <PickerMenu
+                          label="Effort"
+                          searchPlaceholder="Search effort tiers"
+                          items={[{ id: '', name: 'Model default' }, ...efforts.map((tier) => ({ id: tier, name: tier }))]}
+                          groups={null}
+                          selectedId={chosenEffort(effort, efforts) ?? ''}
+                          onChoose={(id) => {
+                            setEffort(id || null)
+                            setPicker(null)
+                          }}
+                          onClose={() => setPicker(null)}
+                          anchor={{ left: picker.x, top: picker.y }}
+                        />
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
-            </span>
-          </div>
-          {noProjects && (
-            <p className="af-when-note">
-              No projects yet - add one from the home screen's Add project button.
-            </p>
-          )}
+              <span className="af-label">Priority</span>
+              <div className="af-priorities" role="group" aria-label="Priority">
+                {[[null, 'None'], ['essential', 'Essential'], ['recommended', 'Recommended']].map(([value, label]) => (
+                  <button key={label} type="button" className="af-chip" aria-pressed={value === priority}
+                    onClick={() => setPriority(value)}>{label}</button>
+                ))}
+              </div>
+              <label className="af-pause-option">
+                <input type="checkbox" checked={pauseOnFailures} onChange={(event) => setPauseOnFailures(event.target.checked)} />
+                Pause after three consecutive failures
+              </label>
+              {editing && (
+                <label className="af-pause-option">
+                  <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
+                  Rule enabled
+                </label>
+              )}
+            </div>
+          </details>
         </div>
 
-        <div className="af-section">
-          <div className="af-label">Task</div>
-          <textarea
-            className="af-task"
-            value={task}
-            onChange={(e) => setTask(e.target.value)}
-            placeholder="What the chat should start with"
-            spellCheck={false}
-          />
-        </div>
-
-        <div className="af-section">
-          <div className="af-label">Priority</div>
-          <div className="af-priorities" role="group" aria-label="Priority">
-            {[[null, 'None'], ['essential', 'Essential'], ['recommended', 'Recommended']].map(([value, label]) => (
-              <button
-                key={label}
-                type="button"
-                className={`af-chip${value === priority ? ' on' : ''}`}
-                aria-pressed={value === priority}
-                onClick={() => setPriority(value)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <label className="af-pause-option">
-            <input type="checkbox" checked={pauseOnFailures} onChange={(event) => setPauseOnFailures(event.target.checked)} />
-            Pause after three consecutive failures
-          </label>
-        </div>
-
-        {error && <p className="af-error">{error}</p>}
-        {closeHint && dirty && (
-          <p className="af-when-note">
-            This rule has unsaved changes. Cancel discards it.
-          </p>
-        )}
-        {managingEndpoints && (
+        {managingEndpoints && currentHarness && (
           <EndpointManagerModal
             harness={currentHarness.id}
             deviceId={currentMachine?.machine.id ?? null}
@@ -814,14 +804,17 @@ export default function AutomationForm({ rule, onClose }) {
             onClose={() => setManagingEndpoints(false)}
           />
         )}
-        <div className="af-foot">
-          <button type="button" className="dv-act" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="button" className="dv-act dv-connect" disabled={!ready || busy} onClick={save}>
-            {busy ? 'Saving…' : editing ? 'Save rule' : 'Create rule'}
-          </button>
-        </div>
+        <footer className="af-foot">
+          {error && <p className="af-error" role="alert">{error}</p>}
+          {closeHint && dirty && <p className="af-when-note" role="status">This rule has unsaved changes. Cancel discards them.</p>}
+          <div className="af-foot-actions">
+            {!ready && <p className="af-validation">{missing}</p>}
+            <button type="button" className="am-button" disabled={busy} onClick={onClose}>Cancel</button>
+            <button type="button" className="am-button am-button--primary" disabled={!ready || busy} onClick={save}>
+              {busy ? 'Saving…' : editing ? 'Save rule' : 'Create rule'}
+            </button>
+          </div>
+        </footer>
       </div>
     </div>
   )

@@ -28,7 +28,7 @@ const PROTOCOL: &str = "2025-06-18";
 
 /// What a staged server tells the agent it holds, including the tools not
 /// yet listed. Sent with every request, so it stays one short line.
-const INSTRUCTIONS: &str = "OpenRemote: read_chat reads chats the user @-mentions; browser_* drive the user's built-in browser (all of them are listed once you use one); agents_* start worker agents and manage them.";
+const INSTRUCTIONS: &str = "Using browser_* or starting a worker can make more tools available.";
 
 /// The daemon's current port, in its data folder. Written by the daemon with
 /// `fsx::write_private` (owner-only, atomic) and removed on a clean shutdown, the same
@@ -43,6 +43,19 @@ struct Config {
     staged: bool,
 }
 
+impl Config {
+    /// The daemon may be listening on a different port than it was when
+    /// the harness launched this MCP process. The flag is the fallback for
+    /// daemons without a published port file.
+    fn port(&self) -> u16 {
+        std::fs::read_to_string(self.data_dir.join(PORT_FILE))
+            .ok()
+            .and_then(|port| port.trim().parse().ok())
+            .filter(|&port| port != 0)
+            .unwrap_or(self.port)
+    }
+}
+
 /// The tools beyond the ones every chat is listed, as the daemon allows them
 /// for this chat. Each only ever opens.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -51,6 +64,8 @@ struct Gates {
     browser: bool,
     /// The tools that manage workers: the chat has some.
     team: bool,
+    /// List and message siblings, without the child management tools.
+    sideways: bool,
 }
 
 impl Gates {
@@ -58,6 +73,7 @@ impl Gates {
         Gates {
             browser: self.browser || other.browser,
             team: self.team || other.team,
+            sideways: self.sideways || other.sideways,
         }
     }
 
@@ -75,7 +91,9 @@ fn staged(tools: Vec<Value>, gates: Gates) -> Vec<Value> {
             if route(name) == Route::Browser {
                 gates.browser || crate::browser::tools::ENTRY.contains(&name)
             } else if route(name) == Route::Agents {
-                gates.team || !crate::team::manages(name)
+                gates.team
+                    || !crate::team::manages(name)
+                    || (gates.sideways && crate::team::works_with_siblings(name))
             } else {
                 true
             }
@@ -167,11 +185,24 @@ pub async fn run(args: &[String]) -> ExitCode {
             "ping" => Ok(json!({})),
             "tools/list" => {
                 let mut tools = vec![tool()];
-                tools.extend(browser_tools(&config, &token).await);
-                tools.extend(agent_tools(&config, &token).await);
-                tools.extend(plugin_tools(&config, &token).await);
+                let gate = async {
+                    if config.staged {
+                        gates(&config, &token).await
+                    } else {
+                        Gates::default()
+                    }
+                };
+                let (browser, agents, plugins, current) = tokio::join!(
+                    browser_tools(&config, &token),
+                    agent_tools(&config, &token),
+                    plugin_tools(&config, &token),
+                    gate,
+                );
+                tools.extend(browser);
+                tools.extend(agents);
+                tools.extend(plugins);
                 if config.staged {
-                    open = open.with(gates(&config, &token).await);
+                    open = open.with(current);
                     listed = Some(open);
                     tools = staged(tools, open);
                 }
@@ -231,7 +262,7 @@ async fn regate(
 async fn gates(config: &Config, token: &str) -> Gates {
     let url = format!(
         "http://127.0.0.1:{}/sessions/{}/tools/gates",
-        config.port,
+        config.port(),
         encode(&config.session)
     );
     let bearer = format!("Bearer {token}");
@@ -246,6 +277,7 @@ async fn gates(config: &Config, token: &str) -> Gates {
     Gates {
         browser: body.get("browser").and_then(Value::as_bool) == Some(true),
         team: body.get("team").and_then(Value::as_bool) == Some(true),
+        sideways: body.get("sideways").and_then(Value::as_bool) == Some(true),
     }
 }
 
@@ -269,7 +301,7 @@ fn tool() -> Value {
 /// The browser's tools, as the daemon offers them: none where no app hosts
 /// a browser.
 async fn browser_tools(config: &Config, token: &str) -> Vec<Value> {
-    let url = format!("http://127.0.0.1:{}/browser/tools", config.port);
+    let url = format!("http://127.0.0.1:{}/browser/tools", config.port());
     let bearer = format!("Bearer {token}");
     let http = openremote_cloud::https::Http::new();
     let Ok(response) = http
@@ -290,7 +322,7 @@ async fn browser_tools(config: &Config, token: &str) -> Vec<Value> {
 async fn agent_tools(config: &Config, token: &str) -> Vec<Value> {
     let url = format!(
         "http://127.0.0.1:{}/sessions/{}/agents/tools",
-        config.port,
+        config.port(),
         encode(&config.session)
     );
     let bearer = format!("Bearer {token}");
@@ -312,7 +344,7 @@ async fn agent_tools(config: &Config, token: &str) -> Vec<Value> {
 async fn plugin_tools(config: &Config, token: &str) -> Vec<Value> {
     let url = format!(
         "http://127.0.0.1:{}/sessions/{}/plugins/tools",
-        config.port,
+        config.port(),
         encode(&config.session)
     );
     let bearer = format!("Bearer {token}");
@@ -349,7 +381,7 @@ async fn call_daemon(config: &Config, token: &str, kind: &str, params: &Value) -
     let wait = if kind == "plugins" { 660 } else { 75 };
     let url = format!(
         "http://127.0.0.1:{}/sessions/{}/{kind}/call",
-        config.port,
+        config.port(),
         encode(&config.session)
     );
     let bearer = format!("Bearer {token}");
@@ -399,8 +431,8 @@ async fn call(config: &Config, token: &str, params: &Value) -> Value {
     };
     let url = format!(
         "http://127.0.0.1:{}/sessions/{}/mentions/{}",
-        config.port,
-        config.session,
+        config.port(),
+        encode(&config.session),
         encode(chat)
     );
     let bearer = format!("Bearer {token}");
@@ -436,11 +468,11 @@ enum Route {
     Unknown,
 }
 
-/// A plugin's tools are named `<plugin>__<tool>`; OpenRemote's own never
-/// carry a double underscore, so that is asked first: a plugin named
-/// `agents` or `browser` can't reach the team or browser routes.
+/// Plugin tools use `<plugin>__<tool>`; their built-in metadata reader
+/// takes the same route. A plugin named `agents` or `browser` can't reach
+/// either built-in family.
 fn route(name: &str) -> Route {
-    if name.contains("__") {
+    if name.contains("__") || name == crate::plugin_runtime::catalog::INFO_TOOL {
         Route::Plugin
     } else if name.starts_with("browser_") {
         Route::Browser
@@ -490,6 +522,26 @@ mod tests {
         assert!(parse(&args).unwrap().staged);
     }
 
+    #[test]
+    fn the_daemons_current_port_wins_over_the_launch_port() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config {
+            data_dir: dir.path().to_path_buf(),
+            session: "s1".into(),
+            port: 4567,
+            staged: true,
+        };
+        assert_eq!(config.port(), 4567);
+        write_port_file(dir.path(), 7890).unwrap();
+        assert_eq!(config.port(), 7890);
+        write_port_file(dir.path(), 3210).unwrap();
+        assert_eq!(config.port(), 3210);
+        std::fs::write(dir.path().join(PORT_FILE), "not a port").unwrap();
+        assert_eq!(config.port(), 4567);
+        remove_port_file(dir.path());
+        assert_eq!(config.port(), 4567);
+    }
+
     fn names(tools: &[Value]) -> Vec<&str> {
         tools.iter().filter_map(|t| t["name"].as_str()).collect()
     }
@@ -502,6 +554,7 @@ mod tests {
             spawn: true,
             manage: true,
             report: false,
+            sideways: false,
         }));
         tools.push(json!({"name": "notes__find", "inputSchema": {"type": "object"}}));
         tools
@@ -528,7 +581,7 @@ mod tests {
             everything(),
             Gates {
                 browser: true,
-                team: false,
+                ..Gates::default()
             },
         );
         assert!(names(&browsing).contains(&"browser_click"));
@@ -536,8 +589,8 @@ mod tests {
         let lead = staged(
             everything(),
             Gates {
-                browser: false,
                 team: true,
+                ..Gates::default()
             },
         );
         assert!(names(&lead).contains(&"agents_wait"));
@@ -547,13 +600,14 @@ mod tests {
             Gates {
                 browser: true,
                 team: true,
+                ..Gates::default()
             },
         );
         assert_eq!(all.len(), everything().len());
         // A gate seen open stays open, whatever a later answer says.
         let open = Gates {
             browser: true,
-            team: false,
+            ..Gates::default()
         };
         assert_eq!(open.with(Gates::default()), open);
     }
@@ -580,7 +634,7 @@ mod tests {
                 all.clone(),
                 Gates {
                     browser: true,
-                    team: false,
+                    ..Gates::default()
                 },
             ),
             true,
@@ -589,8 +643,8 @@ mod tests {
             staged(
                 all.clone(),
                 Gates {
-                    browser: false,
                     team: true,
+                    ..Gates::default()
                 },
             ),
             true,
@@ -609,6 +663,7 @@ mod tests {
     fn a_plugins_tools_are_routed_before_openremotes_own() {
         assert_eq!(route("agents__spawn"), Route::Plugin);
         assert_eq!(route("browser__click"), Route::Plugin);
+        assert_eq!(route("plugin_tool_info"), Route::Plugin);
         assert_eq!(route("agents_spawn"), Route::Agents);
         assert_eq!(route("browser_click"), Route::Browser);
         assert_eq!(route("read_chat"), Route::ReadChat);

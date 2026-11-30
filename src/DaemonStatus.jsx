@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import LoadingIndicator from './LoadingIndicator.jsx'
 import { useConsole } from './state/console.jsx'
 import { daemonStatus } from './daemon-status.js'
 import { hasTauri, isMobile } from './platform.js'
@@ -9,12 +10,6 @@ import './daemon-status.css'
 // which is seconds by design; a second press in that window only restarts a
 // daemon that is already restarting.
 const RETRY_BUSY_MS = 5000
-
-// The note while the screen is only waiting out a boot: the daemon has not
-// failed at anything, so the copy must not promise a restart button that the
-// screen is deliberately not offering.
-const BOOTING_NOTE =
-  'It starts with the app and usually takes a moment. This screen leaves by itself when it answers.'
 
 // The screen the app shows while it has no daemon: what happened, when the
 // shell has a reason to give, and one button that starts it again. It is
@@ -31,6 +26,7 @@ export default function DaemonStatus({ onManualConnect = null }) {
   // first is a failure to restart - on a boot that is merely slow the button
   // would throw a healthy start away, so it waits for the shell's own reason.
   const booting = connection?.grace === true && !daemon?.error
+  const failed = status.tone === 'failed' || connection?.state === 'error'
   const [retrying, setRetrying] = useState(false)
 
   // A press is the only acknowledgement a person gets: the panel keeps the
@@ -50,16 +46,20 @@ export default function DaemonStatus({ onManualConnect = null }) {
 
   return (
     <div className="ds">
-      <div className="ds-panel" role="status" aria-live="polite">
-        <h1 className="ds-title">{status.title}</h1>
-        {/* The shell's own sentence, which can carry the sidecar's absolute
-            path - the person's home folder - so it blurs like the rest. */}
-        {status.detail && <p className="ds-detail pv">{status.detail}</p>}
-        <p className="ds-note">{booting ? BOOTING_NOTE : status.note}</p>
+      <div className="ds-panel" data-pending={!failed || undefined}>
+        {failed ? (
+          <div className="ds-diagnostic" role="status">
+            <h1 className="ds-title">{status.tone === 'failed' ? status.title : 'Could not connect to the background service'}</h1>
+            {(status.detail || connection?.error) && (
+              <p className="ds-detail pv">{status.detail || connection.error}</p>
+            )}
+            {status.tone === 'failed' && <p className="ds-note">{status.note}</p>}
+          </div>
+        ) : <LoadingIndicator label={status.title} size="large" />}
         {/* The button restarts the shell's sidecar. A browser tab has no
             shell and no daemon to restart, so the offer is left out there
             rather than pressed into nothing. */}
-        {status.action === 'try-now' && !booting && hasTauri && (
+        {status.action === 'try-now' && !booting && failed && hasTauri && (
           <button className="ds-cta" onClick={retryNow} disabled={retrying}>
             {retrying ? 'Restarting...' : 'Try now'}
           </button>

@@ -55,7 +55,7 @@ test('the New chat composer waits for the boot seed to resolve', () => {
   // branch carries one more guard today (an error on screen keeps its own
   // words up), which is a refinement rather than a change of the rule.
   assert.match(app, /bootSeed && !sessionsAnswered/)
-  assert.match(app, /Opening your chat\.\.\./)
+  assert.match(app, /<LoadingIndicator label="Opening your chat"/)
   // The quiet panel is the one the missing-chat pane already uses.
   assert.match(app, /className="cv-none"/)
   // Only the navigation pane follows the boot seed. Deliberately opened
@@ -93,6 +93,30 @@ test('a grace with no verdict does not offer the restart, and does not promise i
   // Only the shell's own reason makes the restart button truthful.
   assert.match(status, /connection\?\.grace === true && !daemon\?\.error/)
   assert.match(status, /status\.action === 'try-now' && !booting/)
-  // And the note must not promise a button that is not on screen.
-  assert.match(status, /\{booting \? BOOTING_NOTE : status\.note\}/)
+  assert.match(status, /!booting && failed && hasTauri/)
+  assert.match(status, /: <LoadingIndicator label=\{status\.title\}/)
+})
+
+test('first boot holds the whole workspace until a configured connection is ready', () => {
+  const app = source('App.jsx')
+  assert.match(app, /const showDaemonScreen =[\s\S]*?onboarded && !everConnected && \(connection\.state === 'connecting'/)
+  assert.match(app, /const workspaceReady = onboarded && !showDaemonScreen/)
+  assert.match(app, /\) : showDaemonScreen \? \([\s\S]*?<DaemonStatus/)
+  assert.doesNotMatch(source('main.jsx'), /<Splash\s*\/>/, 'no fixed splash hold after readiness')
+})
+
+test('first paint does not await the plugin, marketplace, or MCP lists', () => {
+  const console = source('state/console.jsx')
+  const boot = console.slice(console.indexOf('const [caps, list, projectList, cloudView]'), console.indexOf('// The beat can take over'))
+  const reveal = boot.indexOf("if (ready) setConnection({ state: 'connected'")
+  assert.ok(reveal > 0)
+  assert.match(boot.slice(0, reveal), /api\.capabilities\(\)[\s\S]*?api\.sessions\(\)[\s\S]*?setSessionsAnswered\(true\)/)
+  for (const api of ['plugins', 'marketplaceCatalog', 'mcpServers', 'automations']) {
+    assert.ok(boot.indexOf(`api.${api}()`) > reveal, api)
+  }
+})
+
+test('loading indicators stay announced and respect both motion settings', () => {
+  assert.match(source('LoadingIndicator.jsx'), /role="status"[\s\S]*?aria-hidden="true"[\s\S]*?\{label\}/)
+  assert.match(source('loading-indicator.css'), /@media \(prefers-reduced-motion: no-preference\)\s*\{\s*html:not\(\[data-reduce-motion\]\) \.ui-loading-ring/)
 })

@@ -1006,6 +1006,7 @@ dependencies = [
  "openremote-harness",
  "openremote-opencode",
  "openremote-pi",
+ "ring",
  "semver",
  "serde",
  "serde_json",

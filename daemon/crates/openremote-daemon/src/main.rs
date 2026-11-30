@@ -239,16 +239,9 @@ async fn serve(agent: bool) -> ExitCode {
         });
     }
 
-    // Phone pairing. Its control routes ride on this same loopback listener:
-    // the console already knows this address and this token, and a socket
-    // bound to 127.0.0.1 is what keeps a phone out of them. The page a phone
-    // scans is served by a second, narrow listener that the host opens only
-    // while a code is live or a phone is paired.
-    let pairing = openremote_daemon::pairing::PairingHost::open(Arc::clone(&app));
-    {
-        let pairing = Arc::clone(&pairing);
-        tokio::spawn(async move { pairing.restore().await });
-    }
+    // Only the owner can manage guest access. Phones never reach this
+    // listener; the guest host opens an outbound socket to the relay.
+    let pairing = openremote_daemon::guest::GuestHost::start(Arc::clone(&app));
     let _ = app.port.set(addr.port());
     let router = openremote_daemon::http::router(app).merge(pairing.control_router());
     // The announcement, then the accept loop with nothing awaited between

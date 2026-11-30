@@ -1,69 +1,58 @@
-// Catalog plugin card in the 2-column Discover grid. Shows the icon tile,
-// name, 2-line clamped description, metadata with non-sandboxed warning,
-// and an Install / Update / Installed / Unavailable action.
+// A Discover entry has separate controls for opening details and installing.
 
+import { useId } from 'react'
 import PluginIcon from './PluginIcon.jsx'
 import { entryState, notSandboxed, pluginTitle } from './plugins.js'
 
-export function PluginCard({ entry, onInstall, onInspect }) {
+export function PluginCard({ entry, onInstall, onInspect, showSource = false }) {
+  const id = useId()
   if (!entry) return null
 
   const displayName = pluginTitle(entry.display_name ?? entry.name ?? '')
   const state = entryState(entry)
   const isNotSandboxed = Boolean(entry.not_sandboxed) || notSandboxed(entry)
-  const versionOrCategory = entry.version || entry.category
-  const metaParts = [entry.author, entry.marketplace, versionOrCategory].filter(Boolean)
-
-  const handleInspect = () => {
-    onInspect?.(entry)
-  }
-
-  const handleKeyDown = (e) => {
-    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-      e.preventDefault()
-      onInspect?.(entry)
-    }
-  }
+  const source = showSource && (entry.marketplace || entry.from || entry.author)
+  const describedBy = [
+    entry.description && `${id}-description`,
+    source && `${id}-source`,
+    isNotSandboxed && `${id}-warning`,
+  ].filter(Boolean).join(' ') || undefined
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      className="pg-card"
-      onClick={handleInspect}
-      onKeyDown={handleKeyDown}
-    >
-      <PluginIcon
-        name={displayName}
-        id={entry.id}
-        category={entry.category}
-        size={36}
-      />
-      <div className="pg-card-body">
-        <div className="pg-card-name">{displayName}</div>
-        {entry.description && (
-          <p className="pg-card-desc">{entry.description}</p>
-        )}
-        <div className="pg-card-meta">
-          {metaParts.length > 0 && (
-            <span className="pg-card-meta-text">{metaParts.join(' · ')}</span>
+    <div className="pg-card">
+      <button
+        type="button"
+        className="pg-card-main"
+        aria-haspopup="dialog"
+        aria-labelledby={id}
+        aria-describedby={describedBy}
+        onClick={() => onInspect?.(entry)}
+      >
+        <PluginIcon name={displayName} id={entry.id} category={entry.category} size={36} />
+        <span className="pg-card-body">
+          <span className="pg-card-name" id={id}>{displayName}</span>
+          {entry.description && (
+            <span className="pg-card-desc" id={`${id}-description`}>{entry.description}</span>
           )}
-          {isNotSandboxed && (
-            <span className="pg-chip pg-warn" title="Runs as you, not sandboxed">
-              Not sandboxed
+          {(source || isNotSandboxed) && (
+            <span className="pg-card-meta">
+              {source && <span className="pg-card-meta-text" id={`${id}-source`}>{source}</span>}
+              {isNotSandboxed && (
+                <span className="pg-chip pg-warn" id={`${id}-warning`} title="Runs as you, not sandboxed">
+                  Not sandboxed
+                </span>
+              )}
             </span>
           )}
-        </div>
-      </div>
+        </span>
+      </button>
       <div className="pg-card-action">
         {state === 'available' && (
           <button
             type="button"
             className="pn-btn pg-card-btn pg-card-btn--install"
-            onClick={(e) => {
-              e.stopPropagation()
-              onInstall?.(entry)
-            }}
+            aria-label={`Install ${displayName}`}
+            onClick={() => onInstall?.(entry)}
           >
             Install
           </button>
@@ -72,10 +61,8 @@ export function PluginCard({ entry, onInstall, onInspect }) {
           <button
             type="button"
             className="pn-btn pg-card-btn pg-card-btn--update"
-            onClick={(e) => {
-              e.stopPropagation()
-              onInstall?.(entry)
-            }}
+            aria-label={`Update ${displayName}`}
+            onClick={() => onInstall?.(entry)}
           >
             Update
           </button>

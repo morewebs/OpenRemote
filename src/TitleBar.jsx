@@ -59,7 +59,7 @@ export default function TitleBar({
   onBrowser,
   browserOn = false,
 }) {
-  const { capabilities } = useConsole()
+  const { api, capabilities } = useConsole()
   const hintSidebar = useHint('toggle-sidebar')
   const [maximized, setMaximized] = useState(false)
   const [about, setAbout] = useState(false)
@@ -124,7 +124,7 @@ export default function TitleBar({
         >
           <Info size={18} weight="duotone" />
         </button>
-        {about && <AboutModal onClose={() => setAbout(false)} daemonVersion={capabilities?.daemon ?? null} />}
+        {about && <AboutModal onClose={() => setAbout(false)} daemonVersion={capabilities?.daemon ?? null} api={api} />}
       </header>
     )
   }
@@ -180,7 +180,7 @@ export default function TitleBar({
         </div>
         )}
       </div>
-      {about && <AboutModal onClose={() => setAbout(false)} daemonVersion={capabilities?.daemon ?? null} />}
+      {about && <AboutModal onClose={() => setAbout(false)} daemonVersion={capabilities?.daemon ?? null} api={api} />}
     </header>
   )
 }

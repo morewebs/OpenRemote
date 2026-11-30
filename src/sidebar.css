@@ -231,6 +231,11 @@
     visibility 0s 0.22s;
 }
 
+/* Keep the gap inside the reveal so it closes with the Machines row. */
+.sb-machines .side-tile {
+  margin-block-end: 6px;
+}
+
 .side-tile:hover,
 .side-tile.on {
   background: rgba(255, 255, 255, 0.08);
@@ -1114,6 +1119,7 @@ of the list rather than as a banner that arrived from somewhere else. */
   /* Vertical scroll stays native. A sideways drag is ours, so the
      browser does not cancel it. */
   touch-action: pan-y;
+  transform: var(--drawer-transform, none);
   transition: transform 0.32s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
@@ -1121,12 +1127,12 @@ of the list rather than as a banner that arrived from somewhere else. */
   touch-action: pan-y;
 }
 
-.app-frame.is-mobile .app-sheet.dragging {
+.app-frame.is-mobile.drawer-dragging .app-sheet {
   transition: none;
 }
 
 .app-frame.is-mobile.drawer-open .app-sheet {
-  transform: translate3d(264px, 0, 0);
+  transform: var(--drawer-transform, translate3d(264px, 0, 0));
   box-shadow: -16px 0 32px rgba(0, 0, 0, 0.4);
 }
 
@@ -1165,6 +1171,25 @@ of the list rather than as a banner that arrived from somewhere else. */
 .app-frame.is-mobile.drawer-open .sidebar:has(.search:focus-within) {
   visibility: visible;
   transition: visibility 0s 0s;
+}
+
+/* During a swipe, paint only the part of the drawer the sheet has
+   uncovered. Once it settles open, the sidebar owns its taps again. */
+.app-frame.is-mobile.drawer-dragging .sidebar,
+.app-frame.is-mobile.drawer-dragging .sidebar.collapsed,
+.app-frame.is-mobile.drawer-dragging .sidebar.collapsed:has(.search:focus-within),
+.app-frame.is-mobile.drawer-dragging .sidebar:has(.search:focus-within) {
+  z-index: 1;
+  visibility: visible;
+  pointer-events: none;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-frame.is-mobile .app-sheet,
+  .app-frame.is-mobile .sidebar {
+    transition: none;
+  }
 }
 
 .app-frame.is-mobile .sb-backdrop {

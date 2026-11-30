@@ -8,7 +8,6 @@ import {
   MACHINE_SIGNED_OUT,
   MACHINE_UNKNOWN,
   RULE_EMPTY_NONE,
-  RULE_SEARCH_HINT_FROM,
   formDiffers,
   machineNotice,
   matchesRule,
@@ -16,7 +15,6 @@ import {
   ruleCountLine,
   ruleEmptyLine,
   ruleHaystack,
-  ruleSearchHint,
   searchRules,
   whenSentence,
   chosenEffort,
@@ -117,16 +115,6 @@ test('a word cannot match across the boundary between two printed fields', () =>
   assert.equal(matchesRule(split, 'up'), true)
 })
 
-test('the search field arrives with its hint, at the chosen threshold', () => {
-  // The field and the hint are one thing in the view: below the threshold
-  // there is no field, so the helper answers nothing; from the threshold the
-  // field shows the hint. Six is chosen by eye, not measured.
-  assert.equal(ruleSearchHint(RULE_SEARCH_HINT_FROM - 1), '')
-  assert.equal(ruleSearchHint(0), '')
-  assert.equal(ruleSearchHint(RULE_SEARCH_HINT_FROM), 'Search rules')
-  assert.equal(ruleSearchHint(RULE_SEARCH_HINT_FROM + 4), 'Search rules')
-})
-
 test('case and whitespace do not matter, and an empty query filters nothing', () => {
   const rule = ruleOf()
   assert.equal(matchesRule(rule, '  MORNING  '), true)
@@ -169,20 +157,11 @@ test('the count line says how much of the list is on screen', () => {
 })
 
 test('the empty answers are two different sentences', () => {
-  // Nothing to filter: the list's own invitation, in the form button's words.
-  assert.equal(RULE_EMPTY_NONE, 'No rules yet. Create one.')
+  assert.equal(RULE_EMPTY_NONE, 'No rules yet')
   assert.equal(ruleEmptyLine(''), RULE_EMPTY_NONE)
   assert.equal(ruleEmptyLine('   '), RULE_EMPTY_NONE)
   // A query that found nothing names the query, in the console's own quotes.
   assert.equal(ruleEmptyLine('  transcription '), 'No rules match “transcription”.')
-})
-
-test('the hint appears when the list is long enough to need one', () => {
-  // Below the threshold the list fits in a glance, so the field stays bare.
-  for (const total of [0, 1, 5]) assert.equal(ruleSearchHint(total), '')
-  assert.equal(RULE_SEARCH_HINT_FROM, 6)
-  for (const total of [6, 12, 40]) assert.equal(ruleSearchHint(total), 'Search rules')
-  assert.equal(ruleSearchHint(undefined), '')
 })
 
 // ---- when no machine can run a rule ----

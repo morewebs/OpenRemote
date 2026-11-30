@@ -5,6 +5,7 @@
 
 import { useState } from 'react'
 import { useConsole } from './state/console.jsx'
+import CloudSignInLink, { SIGN_IN_LINK_GUIDANCE } from './CloudSignInLink.jsx'
 import { cloudAlert, cloudAnswered, signedIn, daemonReason } from './cloud.js'
 import './panels.css'
 import { errorCopy } from './error-copy.js'
@@ -14,6 +15,8 @@ import { errorCopy } from './error-copy.js'
 // for the removal case; this is the half a person can choose.
 const SIGN_OUT_NOTE =
   'Signing out removes the chats this computer copied from your Cloud here. Private chats stay on this computer.'
+const PHONE_SIGN_OUT_NOTE =
+  'Signing out removes the chats copied to this phone. Your chats stay on your computers.'
 
 const signedName = (email) =>
   email ? (
@@ -31,7 +34,7 @@ function words(cloud, one) {
   // Not asked yet: the console starts before the daemon has said anything,
   // and a signed-in person must not read "Not signed in" for that gap.
   if (!cloudAnswered(cloud)) {
-    return { name: 'Checking the Cloud sign-in', detail: 'Asking the daemon on this computer.' }
+    return { name: 'Checking the Cloud sign-in', detail: `Checking the account on this ${one}.` }
   }
   switch (cloud?.state) {
     case 'signing_in':
@@ -66,8 +69,9 @@ function words(cloud, one) {
     default:
       return {
         name: 'Not signed in',
-        detail:
-          'Cloud connects your devices - chats sync between them end to end encrypted. Local chats never need an account.',
+        detail: one === 'phone'
+          ? 'Sign in to read synced chats and work on your connected computers.'
+          : 'Cloud connects your devices - chats sync between them end to end encrypted. Local chats never need an account.',
       }
   }
 }
@@ -82,11 +86,14 @@ export default function CloudStateRow({ one = 'computer' }) {
   const inCloud = signedIn(cloud)
   const signingIn = cloud?.state === 'signing_in'
   const answers = words(cloud, one)
+  const fallbackLink = signingIn && link
   // While the confirm is up or the sign-out is running, the row says what the
   // button is about to do and then what it is doing, instead of continuing to
   // describe a Cloud state that is being left.
   const name = signingOut ? 'Signing out' : confirmSignOut ? 'Sign out?' : answers.name
-  const detail = signingOut || confirmSignOut ? SIGN_OUT_NOTE : answers.detail
+  const detail = signingOut || confirmSignOut
+    ? (one === 'phone' ? PHONE_SIGN_OUT_NOTE : SIGN_OUT_NOTE)
+    : fallbackLink ? SIGN_IN_LINK_GUIDANCE : answers.detail
   // A failed click answers with the daemon's own sentence, which is often
   // the row's detail already: the alert drops it rather than saying it twice.
   const alert = cloudAlert({ clickError: error, cloud, body: detail, signingIn })
@@ -189,28 +196,7 @@ export default function CloudStateRow({ one = 'computer' }) {
           </button>
         )}
       </div>
-      {link && (
-        <div className="pn-row">
-          <code className="pn-command">{link}</code>
-          <div className="pn-actions">
-            <button
-              type="button"
-              className="pn-btn"
-              // A refused clipboard is silent, and the link is the one thing this
-              // row cannot reproduce: say so, so the address can be copied by hand
-              // while it is still on screen above.
-              onClick={() =>
-                navigator.clipboard?.writeText(link).then(
-                  () => setAlert(null),
-                  () => setAlert('The link could not be copied. Select it above and copy it by hand.'),
-                )
-              }
-            >
-              Copy link
-            </button>
-          </div>
-        </div>
-      )}
+      {fallbackLink && <CloudSignInLink key={link} link={link} inRow />}
       {alert && (
         <p className="pn-error" role="alert">
           {alert}

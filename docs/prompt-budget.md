@@ -19,8 +19,7 @@ both. OpenCode, Pi, Antigravity and Grok get neither.
 **Tools are listed as a chat comes to need them (Claude Code).** The server
 is started with `--staged` for Claude Code only
 (`supervisor/composer.rs`, `stages_tools`). It declares
-`tools.listChanged`, sends a one-line `instructions` string naming its three
-families of tools, and lists:
+`tools.listChanged`, sends a one-line hint about staged discovery, and lists:
 
 - `read_chat`, always. A mention arrives in the very message that needs the
   tool, so a list change sent then would race the model's first request.
@@ -34,8 +33,10 @@ families of tools, and lists:
   same set; a share with the home screen's composer reaches the chat it
   becomes), or the user turned on Settings > Browser > Give every chat my
   tabs and browser tools (`agent_tabs`).
-- `agents_harnesses` and `agents_spawn` whenever teams are on; `agents_list`,
-  `read`, `wait`, `message` and `stop` once the chat has a worker.
+- `agents_harnesses` and `agents_spawn` when the chat can start workers;
+  the management tools once it has a worker, and `agents_report` when it
+  has a lead. If sibling messaging is enabled, a worker also gets
+  `agents_list` and `agents_message` without needing children of its own.
 - Plugin agent tools, as before.
 
 The daemon answers what is open at `GET /sessions/{id}/tools/gates`. The
@@ -71,7 +72,25 @@ the other actions it took in (`browser_network`'s kind). A read grant never
 grows into a write, because no merge crossed that line. Calls by the old names still work
 (`browser::tools::current_name`). The `tab`, `ref` and `element` parameter
 descriptions, repeated across most tools, are a few words each, and the
-team tools' descriptions keep their contract and drop the repetition.
+team tools' descriptions keep their contract and drop the repetition. Browser
+actions no longer ask the model to repeat a natural-language label for a
+target: the engine only uses its ref. Old calls that include a label still work.
+
+**Tool results start small.** `agents_harnesses` lists available Apps and
+their worker permissions without fetching model catalogs. Pass a single
+`harness` for that App's model and effort catalog. A worker's first brief
+includes only the shared-workspace constraint and applicable team guidance.
+A final report pushed to the lead is at most 4,000 characters, keeping the
+sender and conclusion. Wait divides a 12,000-character excerpt budget
+among the reports it returns. Use `agents_read` for a condensed transcript
+or the worker's chat for the original. Progress notes accept up to 4,000
+characters; explicit `agents_message` handoffs retain their separate limit.
+
+`browser_snapshot` delivers at most 8,000 UTF-8 bytes of page content
+at once, plus a tab header and untrusted-content wrapper. Pass its returned
+`cursor` for the next chunk on the same tab. If the snapshot changed, start
+again without the cursor. The underlying renderer's 60,000-character
+limit still applies, and refs are still the renderer's.
 
 **The tabs note is change-only.** A chat without the browser in play gets no
 note. A chat with it gets every tab the first time (at most 5, then "and N
@@ -92,6 +111,16 @@ not handed to agents never reach the daemon, so they are never in a note.
 (`plugin_runtime/manifest.rs`, `tool_budget`). A plugin installed before
 the caps keeps working; the daemon notes on stderr that it is over.
 
+**Plugin-heavy chats get compact definitions.** If a chat's approved plugin
+definitions together exceed 12 KiB of serialized JSON, OpenRemote lists
+each original tool by name with a short description and a generic argument
+object. `plugin_tool_info` reads the exact reviewed schema on demand, one
+tool at a time, in pages of at most 6 KiB. It can't run tools or read
+another project's catalog. The agent still calls the original tool name,
+so granting a call does not grant a gateway to other tools. The per-tool
+names still cost some context, and third-party MCP servers are not
+compressed by OpenRemote.
+
 **Codex reads without asking.** The read-only OpenRemote tools that Claude
 Code gets through `--allowedTools` reach Codex as
 `mcp_servers.<server>.tools.<tool>.approval_mode = "approve"`, except
@@ -108,11 +137,11 @@ they grow past its bounds:
 cd daemon && cargo test -p openremote-daemon --lib what_a_chat_pays -- --nocapture
 ```
 
-| Chat | Before (`cad3ff6`) | After, Claude Code (staged list) | After, Codex and plugin Apps |
-|---|---|---|---|
-| Plain chat (never browses, no workers) | 3,725 (30 tools) | 717 | 2,985 (26 tools) |
-| Chat that browses | 3,725 | 2,489 | 2,985 |
-| Team lead (has workers, no browser) | 3,725 | 1,260 | 2,985 |
+| Chat | Before (`cad3ff6`) | Before this sweep, staged / full | Now, Claude Code (staged) | Now, Codex and plugin Apps (full) |
+|---|---|---|---|---|
+| Plain chat (never browses, no workers) | 3,725 (30 tools) | 717 / 2,985 | 605 | 2,683 (26 tools) |
+| Chat that browses | 3,725 | 2,489 / 2,985 | 2,205 | 2,683 |
+| Team lead (has workers, no browser) | 3,725 | 1,260 / 2,985 | 1,100 | 2,683 |
 
 These are what the server sends. Claude Code's own default deferral on
 Anthropic's API may keep some of it out of a given request; OpenRemote does
@@ -129,6 +158,7 @@ page, a dev server):
 | Later message, one tab opened and one closed | 220 | 58 |
 | 50 messages, tabs unchanged | about 11,000 kept in history | 163 |
 
-Not changed here: the size of what a tool returns (a page snapshot up to
-60,000 characters, a worker's report up to 40,000). Lowering those trades
-tokens for extra calls and is left as a separate decision.
+These estimates cover the built-in definitions, not the host App's own
+tools or actual provider token accounting. The plugin regression separately
+checks that a 32-tool fixture catalog takes less than 8 KiB in the compact
+list while retaining the exact reviewed definitions on demand.

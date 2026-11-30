@@ -28,6 +28,13 @@ test('unanswered Apps are still connecting, not missing', () => {
   assert.equal(state.title, 'Connecting to your computer')
 })
 
+test('an App inventory that could not be read offers a retry', () => {
+  const state = mobileHomeState({ machine, apps: null, appsFailed: true })
+  assert.equal(state.kind, 'unreachable')
+  assert.equal(state.action, 'retry')
+  assert.match(state.detail, /draft/)
+})
+
 test('an answered empty list directs App setup to the computer', () => {
   const state = mobileHomeState({ machine, apps: [] })
   assert.equal(state.kind, 'no-apps')
@@ -44,6 +51,16 @@ test('an unanswered computer inventory does not ask an existing user to connect 
   assert.equal(state.kind, 'loading-machines')
   assert.equal(state.title, 'Finding your computers')
   assert.equal(state.action, null)
+})
+
+test('no computers during a Cloud outage does not mean the account has none', () => {
+  const args = { machine: null, apps: null, devicesAnswered: true }
+  const offline = mobileHomeState({ ...args, cloudState: 'offline' })
+  assert.equal(offline.kind, 'cloud-offline')
+  assert.equal(offline.action, null)
+  assert.match(offline.detail, /draft/)
+  assert.equal(mobileHomeState({ ...args, cloudState: 'connecting' }).kind, 'loading-machines')
+  assert.equal(mobileHomeState({ ...args, cloudState: 'online' }).kind, 'no-machine')
 })
 
 test('installed Apps that are all turned off need enabling, not reinstalling', () => {

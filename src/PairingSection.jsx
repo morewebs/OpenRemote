@@ -1,313 +1,233 @@
-// Pairing a phone by QR code, on the Mobile view.
-//
-// The daemon does the real work: it holds the one live code, opens a socket
-// on the local network while a code is on screen or a phone is paired, and
-// keeps the phone records. This component asks for a code, draws it, watches
-// for a phone to arrive, and lists the phones that already did - so it needs
-// no account, no Cloud, and no network beyond this computer and the phone.
-//
-// The code arrives blurred. A camera pointed at the screen is how this screen
-// is meant to be used, so a code drawn sharp the moment the view opens is a
-// code anyone else in the room can read too: one click on it shows the code, a
-// second click hides it, and the address beside it stays masked while it is
-// hidden.
-
-import { useEffect, useRef, useState } from 'react'
-import { DeviceMobile } from '@phosphor-icons/react'
-import { maskedAddress, pairedLabel, pairingApi, pairingError, phoneName, remainingLabel } from './pairing.js'
+import { memo, useEffect, useRef, useState } from 'react'
+import {
+  Check, CopySimple, DeviceMobile, GlobeSimple, QrCode, ShieldCheck, Timer,
+} from '@phosphor-icons/react'
+import LoadingIndicator from './LoadingIndicator.jsx'
+import { pairedLabel, pairingApi, pairingError, phoneName, remainingLabel } from './pairing.js'
 import { qrRows } from './qr.js'
-import { useArmedRow } from './use-armed-row.js'
 import './pairing.css'
 
-const TICK_MS = 1000
+const api = pairingApi()
 const POLL_MS = 3000
-
-// Four modules of quiet zone, as the standard asks: a scanner cannot find
-// the corners without it.
 const QUIET = 4
 
-function QrCard({ url, blurred }) {
-  let rows = null
-  let failed = false
+const GuestCode = memo(function GuestCode({ url }) {
+  let rows
   try {
     rows = qrRows(url)
   } catch {
-    failed = true
-  }
-  if (failed || !rows) {
-    // Honest fallback: the address below the code is always readable.
-    return <p className="qr-note">This address is too long to draw as a code. Open it on the phone instead.</p>
+    return <div className="guest-code guest-code--fallback">Use the pairing link instead.</div>
   }
   const side = rows.length + QUIET * 2
-  const dark = []
-  rows.forEach((row, y) => {
-    row.forEach((module, x) => {
-      if (module) dark.push(`M${x + QUIET},${y + QUIET}h1v1h-1z`)
-    })
-  })
+  const path = rows.flatMap((row, y) => row.flatMap((on, x) => on ? [`M${x + QUIET},${y + QUIET}h1v1h-1z`] : [])).join('')
   return (
-    <svg
-      className={blurred ? 'qr-code is-blurred' : 'qr-code'}
-      viewBox={`0 0 ${side} ${side}`}
-      role="img"
-      aria-label="Pairing code"
-    >
-      <rect width={side} height={side} fill="#ffffff" />
-      <path d={dark.join('')} fill="#0a0c0f" shapeRendering="crispEdges" />
+    <svg className="guest-code" viewBox={`0 0 ${side} ${side}`} role="img" aria-label="Guest pairing QR code">
+      <rect width={side} height={side} fill="#fff" />
+      <path d={path} fill="#111" shapeRendering="crispEdges" />
     </svg>
   )
-}
+})
 
 export default function PairingSection() {
-  const api = useRef(null)
-  if (api.current === null) api.current = pairingApi()
-  // The live code, exactly as the daemon minted it; null when nothing is on
-  // screen.
+  const [snapshot, setSnapshot] = useState(null)
   const [live, setLive] = useState(null)
-  // Whether that code is drawn sharp. The code is live either way: this is a
-  // question about the screen, not about the pairing.
-  const [shown, setShown] = useState(false)
-  // The code that was on screen ran out. The tile says so rather than offer
-  // what looks like a first attempt.
-  const [expired, setExpired] = useState(false)
-  // null until the first list arrives, so "no phones" is never a guess.
-  const [phones, setPhones] = useState(null)
-  const [joined, setJoined] = useState(null)
+  const [now, setNow] = useState(Date.now)
+  const [busy, setBusy] = useState(null)
   const [error, setError] = useState(null)
-  // Which paired phone is waiting on a second press. Removing one drops that
-  // phone's credential and its access to this computer, and it used to happen on a
-  // single click: the person paired the phone in order to find it, and a misclick
-  // cut it off with no undo. The console's usual two-step, safe answer first.
-  const [confirmRevoke, setConfirmRevoke] = useState(null)
-  const revokeWatch = useArmedRow(confirmRevoke, setConfirmRevoke)
-  // The daemon's own complaint about the pairing port (it could not bind at
-  // boot with a phone already paired), which no retry here caused.
-  const [notice, setNotice] = useState(null)
-  const [busy, setBusy] = useState(false)
-  const [now, setNow] = useState(() => Date.now())
+  const [listError, setListError] = useState(null)
+  const [status, setStatus] = useState(null)
+  const [copied, setCopied] = useState(false)
+  const [showLink, setShowLink] = useState(false)
+  const [confirm, setConfirm] = useState(null)
+  const actionFocus = useRef(null)
+  const scanHeading = useRef(null)
+  const createButton = useRef(null)
+  const guests = snapshot?.phones
 
   useEffect(() => {
-    let stopped = false
-    api.current
-      .phones()
-      .then((answer) => {
-        if (!stopped) {
-          setPhones(answer.phones ?? [])
-          setNotice(answer.notice ?? null)
+    if (busy) return undefined
+    let disposed = false
+    let timer
+    const read = async () => {
+      try {
+        const next = await api.phones()
+        if (disposed) return
+        setSnapshot(next)
+        setListError(null)
+        if (live && !next.invite_active) {
+          const joined = next.phones.find((phone) => !live.known.has(phone.id))
+          setStatus(joined ? `${phoneName(joined.name)} connected as a guest.`
+            : 'This code is no longer active. Create a new one to connect a phone.')
+          setLive(null)
         }
-      })
-      .catch((err) => {
-        // The read failing says nothing about the list: an empty one here
-        // would draw "nothing is listening on your network" under the error
-        // that says the read failed, which the daemon never told us.
-        if (!stopped) setError(pairingError(err))
-      })
-    return () => {
-      stopped = true
+      } catch (err) {
+        if (!disposed) setListError(pairingError(err))
+      } finally {
+        if (!disposed) timer = setTimeout(read, POLL_MS)
+      }
     }
-  }, [])
+    read()
+    return () => {
+      disposed = true
+      clearTimeout(timer)
+    }
+  }, [busy, live])
 
-  // While a code is on screen: count it down, and watch for the phone. A
-  // phone that pairs uses the code up, so the arrival is the end of the
-  // countdown rather than a second thing to do.
   useEffect(() => {
     if (!live) return undefined
-    const before = phones?.length ?? 0
-    const tick = setInterval(() => setNow(Date.now()), TICK_MS)
-    const poll = setInterval(async () => {
-      try {
-        const answer = await api.current.phones()
-        const list = answer.phones ?? []
-        if (list.length > before) {
-          const fresh = list.find((phone) => !(phones ?? []).some((known) => known.id === phone.id))
-          setJoined(fresh ? phoneName(fresh.name) : 'A phone')
-          setPhones(list)
-          setLive(null)
-          setShown(false)
-        }
-      } catch {
-        // A poll that fails changes nothing: the code is still on screen,
-        // and the countdown still ends it.
-      }
-    }, POLL_MS)
-    return () => {
-      clearInterval(tick)
-      clearInterval(poll)
-    }
-  }, [live, phones])
+    const tick = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(tick)
+  }, [live])
 
-  // The clock runs out: the daemon has already closed the socket, and the
-  // card goes away with it.
+  const clock = live && remainingLabel(live.expires_at, now)
+  const active = live && clock !== 'Expired'
   useEffect(() => {
-    if (!live) return
-    if (remainingLabel(live.expires_at, now) !== 'Expired') return
-    setLive(null)
-    setShown(false)
-    setExpired(true)
-  }, [live, now])
+    if (busy || !actionFocus.current) return
+    const target = actionFocus.current === 'scan' ? scanHeading : createButton
+    actionFocus.current = null
+    target.current?.focus()
+  }, [busy, active])
 
-  const start = async () => {
-    setBusy(true)
+  async function change(action, id) {
+    setBusy(action)
     setError(null)
-    setJoined(null)
-    setExpired(false)
-    setShown(false)
+    setStatus(null)
     try {
-      const mint = await api.current.start()
-      setNow(Date.now())
-      setLive(mint)
-      if (Array.isArray(mint.phones)) setPhones(mint.phones)
-      // The daemon opened the port to answer this, so a boot-time complaint
-      // about the port is no longer true.
-      setNotice(null)
-    } catch (err) {
-      setError(pairingError(err))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  // The view opens with a code already on screen and blurred: pairing a phone
-  // should not need a button press first, and a code nobody has read yet costs
-  // nothing. It closes itself when the countdown ends, and leaving this view
-  // lets it run out rather than leaving a socket open behind us.
-  useEffect(() => {
-    start()
-  }, [])
-
-  const stop = async () => {
-    setBusy(true)
-    setError(null)
-    try {
-      const answer = await api.current.cancel()
-      if (Array.isArray(answer.phones)) setPhones(answer.phones)
-      setNotice(answer.notice ?? null)
-      // Only a cancel the daemon confirmed takes the card down: if it failed,
-      // the code is still live there, and hiding it would hide that.
-      setLive(null)
-      setShown(false)
-      setExpired(false)
-    } catch (err) {
-      setError(pairingError(err))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const revoke = async (id) => {
-    setError(null)
-    try {
-      const answer = await api.current.revoke(id)
-      setPhones(answer.phones ?? [])
-      setNotice(answer.notice ?? null)
-    } catch (err) {
-      // Already gone is the outcome the click wanted.
-      if (err?.status === 404) {
-        try {
-          const answer = await api.current.phones()
-          setPhones(answer.phones ?? [])
-        } catch {
-          setPhones((list) => (list ?? []).filter((phone) => phone.id !== id))
-        }
-        return
+      const answer = await (action === 'revoke' ? api.revoke(id) : api[action]())
+      setSnapshot(answer)
+      setListError(null)
+      if (action === 'start') {
+        actionFocus.current = 'scan'
+        setCopied(false)
+        setShowLink(false)
+        setNow(Date.now())
+        setLive({ ...answer, known: new Set(answer.phones.map((phone) => phone.id)) })
+      } else if (action === 'cancel') {
+        actionFocus.current = 'create'
+        setLive(null)
+        setStatus('Pairing code canceled.')
       }
-      setError(pairingError(err))
+    } catch (err) {
+      if (action !== 'revoke' || err?.status !== 404) setError(pairingError(err))
+    } finally {
+      setBusy(null)
     }
   }
 
-  // What the tile says when there is no code on screen: one is being minted,
-  // or the last one ran out, or the daemon refused and the sentence underneath
-  // says why.
-  const emptyLabel = busy
-    ? 'Preparing a code'
-    : expired
-      ? 'The code expired. Click for a new one.'
-      : 'Click for a code'
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(live.url)
+      setCopied(true)
+    } catch {
+      setShowLink(true)
+    }
+  }
 
   return (
-    <div className="qr-pair">
-      <h2 className="pn-section">Pair a phone</h2>
-      <p className="pn-lead">Scan this with your phone's camera. No account needed.</p>
-
-      {joined && <p className="qr-note qr-joined">{joined} is paired.</p>}
-
-      {live ? (
-        <div className="qr-card">
-          <div className="qr-tile-wrap">
-            <button
-              type="button"
-              className="qr-tile"
-              aria-pressed={shown}
-              aria-label={shown ? 'Hide the pairing code' : 'Show the pairing code'}
-              onClick={() => setShown((on) => !on)}
-            >
-              <QrCard url={live.url} blurred={!shown} />
-            </button>
-            <p className="qr-hint">{shown ? 'Click the code to hide it' : 'Click the code to show it'}</p>
-          </div>
-          <div className="qr-side">
-            <p className="qr-wait">
-              <span className="dot dot--waiting" />
-              Waiting for a phone
-            </p>
-            <p className="qr-clock">{remainingLabel(live.expires_at, now)}</p>
-            <p className="qr-address">{shown ? live.url : maskedAddress(live.url)}</p>
-            <p className="qr-note">
-              Not encrypted, and your firewall may need to allow OpenRemote. Same network only.
-            </p>
-            <button className="pn-btn" onClick={stop} disabled={busy}>
-              Stop showing
-            </button>
-          </div>
+    <section className="guest-access" aria-labelledby="guest-heading">
+      <header className="guest-section-head">
+        <span className="guest-mark" aria-hidden="true"><ShieldCheck size={21} weight="duotone" /></span>
+        <div>
+          <h2 id="guest-heading">Guest access</h2>
+          <p>Connect a phone from any network without signing in.</p>
         </div>
-      ) : (
-        <button type="button" className="qr-tile qr-tile--empty" onClick={start} disabled={busy}>
-          <span className="qr-blank" aria-hidden="true" />
-          <span className="qr-hint">{emptyLabel}</span>
-        </button>
-      )}
+      </header>
 
-      {error && <p className="qr-error">{error}</p>}
-      {notice && !error && <p className="qr-notice">{notice}</p>}
-
-      {phones !== null && phones.length > 0 && (
-        <ul className="qr-phones">
-          {phones.map((phone) => (
-            <li key={phone.id} className="qr-phone">
-              <span className="qr-phone-icon">
-                <DeviceMobile size={18} weight="duotone" />
-              </span>
-              <span className="qr-phone-name pv">{phoneName(phone.name)}</span>
-              <span className="qr-phone-when">{pairedLabel(phone, now)}</span>
-              {confirmRevoke === phone.id ? (
-                <>
-                  <button className="pn-btn" onClick={() => setConfirmRevoke(null)}>
-                    Keep it paired
-                  </button>
-                  <button
-                    className="pn-btn pn-btn--danger"
-                    ref={revokeWatch.buttonRef}
-                    onBlur={revokeWatch.onBlur}
-                    onClick={() => {
-                      setConfirmRevoke(null)
-                      revoke(phone.id)
-                    }}
-                  >
-                    Remove
-                  </button>
-                </>
-              ) : (
-                <button className="pn-btn" onClick={() => setConfirmRevoke(phone.id)}>
-                  Remove
+      <div className={active ? 'guest-pair guest-pair--scan' : 'guest-pair'}>
+        {active && <GuestCode url={live.url} />}
+        <div className="guest-pair-body">
+          <div className="guest-relay"><GlobeSimple size={15} aria-hidden="true" /> moreweb relay</div>
+          <h3 ref={scanHeading} tabIndex={active ? -1 : undefined}>
+            {active ? 'Scan with your phone’s camera' : 'Pair a phone'}
+          </h3>
+          {active ? (
+            <>
+              <p>Open the link on your phone and choose <strong>Connect as guest</strong>.</p>
+              <div className="guest-clock">
+                <Timer size={15} aria-hidden="true" /> {clock}
+              </div>
+              {snapshot && !snapshot.relay_online && <p role="status">Reconnecting to the relay…</p>}
+              <div className="guest-actions">
+                <button type="button" className="pn-btn" disabled={!!busy} onClick={copyLink}>
+                  {copied ? <Check size={15} /> : <CopySimple size={15} />} {copied ? 'Link copied' : 'Copy link'}
                 </button>
+                <button type="button" className="pn-btn" disabled={!!busy} onClick={() => change('cancel')}>
+                  Cancel code
+                </button>
+              </div>
+              {showLink && (
+                <input className="guest-link pv" aria-label="Pairing link" readOnly value={live.url}
+                  onFocus={(event) => event.target.select()} />
               )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {phones !== null && phones.length === 0 && (
-        <p className="pn-empty">No phones paired.</p>
-      )}
-    </div>
+            </>
+          ) : (
+            <>
+              <p>Show the computer’s available Apps and recent chat titles on a phone. Guests can’t open or control chats.</p>
+              <div className="guest-actions">
+                <button type="button" className="pn-btn guest-primary" ref={createButton}
+                  disabled={!!busy} onClick={() => change('start')}>
+                  {busy === 'start' ? <LoadingIndicator label="Creating code" size="small" /> : (
+                    <><QrCode size={16} aria-hidden="true" /> {live ? 'Create a new code' : 'Create pairing code'}</>
+                  )}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+      {status && <p className="guest-feedback guest-success" role="status">{status}</p>}
+      {error && <p className="guest-feedback guest-error" role="alert">{error}</p>}
+
+      <div className="guest-roster">
+        <div className="guest-roster-head">
+          <h3>Guest phones</h3>
+          {guests?.length > 0 && !listError && (
+            <span className="guest-status">
+              <span className={`dv-dot dv-dot--${snapshot.relay_online ? 'online' : 'offline'}`} />
+              {snapshot.relay_online ? 'Relay connected' : 'Relay disconnected'}
+            </span>
+          )}
+        </div>
+        {listError ? <p className="guest-feedback guest-error" role="alert">{listError}</p>
+          : snapshot?.notice ? <p className="guest-feedback" role="status">{snapshot.notice}</p>
+          : !guests ? <LoadingIndicator label="Loading guest phones" size="small" />
+          : guests.length === 0 ? <p className="guest-empty">No guest phones yet.</p> : null}
+        {guests?.length > 0 && (
+          <ul className="guest-list">
+            {guests.map((phone) => (
+              <li key={phone.id} className="mobile-device">
+                <span className="mobile-device-icon"><DeviceMobile size={19} aria-hidden="true" /></span>
+                <span className="mobile-device-copy">
+                  <span className="mobile-device-name pv">{phoneName(phone.name)}</span>
+                  <span className="mobile-device-detail">{pairedLabel(phone, Date.now())}</span>
+                </span>
+                <span className="guest-actions"
+                  onBlur={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget)) setConfirm(null)
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape' && confirm === phone.id) {
+                      event.stopPropagation()
+                      setConfirm(null)
+                    }
+                  }}>
+                  {confirm === phone.id ? (
+                    <>
+                      <button type="button" className="pn-btn" autoFocus
+                        onClick={() => setConfirm(null)}>Keep</button>
+                      <button type="button" className="pn-btn pn-btn--danger" disabled={!!busy}
+                        onClick={() => { setConfirm(null); change('revoke', phone.id) }}>Remove access</button>
+                    </>
+                  ) : (
+                    <button type="button" className="pn-btn" disabled={!!busy}
+                      onClick={() => setConfirm(phone.id)}>Remove</button>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
   )
 }

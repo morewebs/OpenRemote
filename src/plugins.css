@@ -71,29 +71,6 @@
   font-size: 12.5px;
 }
 
-.pg-review {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 4px 0 12px;
-  padding: 12px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 10px;
-}
-
-.pg-review-row {
-  display: grid;
-  grid-template-columns: 76px 1fr;
-  gap: 10px;
-  color: var(--text-1);
-  font-size: 13px;
-}
-
-.pg-review-label {
-  color: var(--text-3);
-  font-size: 12px;
-}
-
 .pg-powers {
   margin: 0;
   padding-left: 16px;
@@ -118,21 +95,6 @@
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-}
-
-.pg-review-sub {
-  display: block;
-  margin-top: 4px;
-  color: var(--text-3);
-  font-size: 12px;
-}
-
-/* the line above a list in the review, such as what adapting a plugin
-   written for another app's layout changed */
-.pg-review-lead {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--text-2);
 }
 
 /* a power the new version adds, beside its line in the review */
@@ -181,23 +143,52 @@
   color: var(--text-3);
 }
 
-.pg-wrap {
-  overflow-wrap: anywhere;
-}
-
 .pg-clash {
   width: 100%;
   margin: 20px 0 0;
 }
 
 .panel.pg-panel {
+  --pg-content-width: 960px;
   width: 100%;
-  align-items: stretch;
+  align-items: center;
   padding: 24px 20px 40px;
 }
 
-.pg-head {
+.pg-head,
+.pg-navigation,
+.pg-stage,
+.pg-refresh-error {
   width: 100%;
+  max-width: var(--pg-content-width);
+}
+
+.pg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.pg-head .dv-meta {
+  color: var(--text-2);
+}
+
+.pg-head .pg-install-action {
+  flex: none;
+  height: 34px;
+  background: var(--bg-hover);
+  color: var(--text-1);
+  cursor: pointer;
+}
+
+.pg-head .pg-install-action > svg {
+  color: var(--accent);
+}
+
+.pg-head .pg-install-action:hover {
+  background: var(--bg-active);
 }
 
 .pg-installed-view,
@@ -231,66 +222,56 @@
 
 /* ---- the three tabs ---- */
 
+.pg-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 24px;
+  margin: 14px 0 12px;
+  padding-block: 4px;
+  border-bottom: 1px solid var(--line);
+}
+
 .pg-tabs {
-  position: relative;
-  display: inline-grid;
-  grid-template-columns: repeat(3, 112px);
-  align-self: flex-start;
-  gap: 0;
-  width: auto;
-  margin-top: 16px;
-  padding: 3px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.045);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .pg-tabs-thumb {
-    transition: none;
-  }
+.pg-toolbar-slot {
+  flex: 1 1 500px;
+  min-width: 0;
+  max-width: 620px;
+  padding-block: 4px;
 }
 
-html[data-reduce-motion] .pg-tabs-thumb {
-  transition: none;
-}
-
-.pg-tabs-thumb {
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 3px;
-  width: 112px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  pointer-events: none;
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.pg-tabs[data-tab='installed'] .pg-tabs-thumb {
-  transform: translateX(112px);
-}
-
-.pg-tabs[data-tab='marketplaces'] .pg-tabs-thumb {
-  transform: translateX(224px);
+.pg-toolbar-slot:empty {
+  display: none;
 }
 
 .pg-tab {
   position: relative;
-  z-index: 1;
-  width: 100%;
-  height: 30px;
-  text-align: center;
-  margin: 0;
-  padding: 0 14px;
+  min-height: 38px;
+  padding: 0 2px;
   border: 0;
-  border-radius: 999px;
-  background: none;
-  color: var(--text-3);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-2);
   font: inherit;
   font-size: 13px;
   font-weight: 500;
-  cursor: default;
-  transition: color 0.16s ease, background 0.16s ease;
+  cursor: pointer;
+  transition: color 120ms ease;
+}
+
+.pg-tab[aria-selected='true']::after {
+  position: absolute;
+  inset: auto 2px 1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  content: '';
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -303,13 +284,15 @@ html[data-reduce-motion] .pg-stage {
   animation: none;
 }
 
-.pg-tab:hover {
+.pg-tab:hover,
+.pg-tab[aria-selected='true'] {
   color: var(--text-1);
 }
 
-.pg-tab.on {
-  background: none;
-  color: var(--text-1);
+.pg-tab:focus-visible,
+.pg-toolbar .pg-select:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* ---- Discover ---- */
@@ -322,10 +305,97 @@ html[data-reduce-motion] .pg-stage {
 
 .pg-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   width: 100%;
-  margin-top: 16px;
+}
+
+.pg-toolbar .pg-search-box {
+  flex: 1 1 185px;
+  min-width: min(100%, 150px);
+}
+
+.pg-filter-group {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.pg-filter-icon {
+  flex: none;
+  margin-inline: 7px 1px;
+  color: var(--text-2);
+}
+
+.pg-select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 168px;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pg-filter-group .pg-select ~ .pg-select::before {
+  position: absolute;
+  inset: 7px auto 7px 0;
+  width: 1px;
+  background: var(--line);
+  content: '';
+}
+
+.pg-select:hover,
+.pg-select[aria-expanded='true'] {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.pg-toolbar .pg-select span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pg-toolbar .pg-select svg {
+  flex: none;
+}
+
+.pg-toolbar .pg-select[data-filtered] {
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+
+@media (max-width: 639px) {
+  .pg-tabs {
+    gap: 12px;
+  }
+
+  .pg-toolbar .pg-search-input,
+  .pg-tab {
+    min-height: 44px;
+  }
+
+  .pg-filter-group {
+    padding-block: 0;
+  }
+
+  .pg-toolbar .pg-select {
+    min-height: 44px;
+  }
 }
 
 .pg-search-box {
@@ -345,11 +415,11 @@ html[data-reduce-motion] .pg-stage {
 
 .pg-search-input {
   width: 100%;
-  height: 34px;
+  height: 36px;
   padding: 0 30px 0 32px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg-app);
+  border-radius: 8px;
+  background: var(--bg-side);
   color: var(--text-1);
   font: inherit;
   font-size: 12.5px;
@@ -387,34 +457,6 @@ html[data-reduce-motion] .pg-stage {
 .pg-search-clear:hover {
   background: var(--bg-hover);
   color: var(--text-1);
-}
-
-/* A filter that opens the console's own list: the box the old native select
-   drew, with its value on the left and the caret that says it opens. */
-.pg-select {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg-app);
-  color: var(--text-2);
-  font: inherit;
-  font-size: 12.5px;
-  white-space: nowrap;
-  cursor: default;
-  outline: none;
-  transition: border-color 120ms ease;
-}
-
-.pg-select:hover {
-  border-color: rgba(255, 255, 255, 0.16);
-}
-
-.pg-select:focus {
-  border-color: rgba(255, 255, 255, 0.28);
 }
 
 /* The Installed tab's own search: the Discover field's geometry, over the list
@@ -542,8 +584,8 @@ html[data-reduce-motion] .pg-stage {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 22px;
-  margin-top: 16px;
+  gap: 28px;
+  margin-top: 24px;
 }
 
 .pg-section {
@@ -555,22 +597,25 @@ html[data-reduce-motion] .pg-stage {
 
 .pg-section-head {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0 0 9px;
+  border-bottom: 1px solid var(--line);
 }
 
 .pg-section-title {
   margin: 0;
   color: var(--text-1);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
 .pg-section-count {
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: 11.5px;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .pg-expand-btn {
@@ -596,58 +641,55 @@ html[data-reduce-motion] .pg-stage {
   background: rgba(255, 255, 255, 0.03);
 }
 
-.pg-grid,
-.pg-grid-2col {
+.pg-catalog-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+  column-gap: 16px;
+  row-gap: 2px;
   width: 100%;
-}
-
-@media (max-width: 680px) {
-  .pg-grid,
-  .pg-grid-2col {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .pg-toolbar {
-    flex-wrap: wrap;
-  }
 }
 
 .pg-card {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
+  min-width: 0;
+  min-height: 64px;
   border-radius: 8px;
-  background: transparent;
+  transition: background-color 120ms ease;
+}
+
+.pg-card:hover {
+  background: var(--bg-hover);
+}
+
+.pg-card-main {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 9px 8px 9px 10px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
-  outline: none;
-  transition: border-color 120ms ease, background 120ms ease;
-  user-select: none;
 }
 
-.pg-card:hover {
-  background: rgba(255, 255, 255, 0.05);
+.pg-card-main > .pg-icon-tile {
+  margin-top: 3px;
 }
 
-.pg-card:focus-visible {
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.pg-card:active {
-  background: rgba(255, 255, 255, 0.07);
+.pg-card-main:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
 }
 
 .pg-card-body {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   flex: 1;
   min-width: 0;
 }
@@ -666,11 +708,12 @@ html[data-reduce-motion] .pg-stage {
   margin: 0;
   display: -webkit-box;
   overflow: hidden;
-  -webkit-line-clamp: 1;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   color: var(--text-2);
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .pg-card-meta {
@@ -678,12 +721,13 @@ html[data-reduce-motion] .pg-stage {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  margin-top: 2px;
-  color: var(--text-3);
+  margin-top: 1px;
+  color: var(--text-2);
   font-size: 11.5px;
 }
 
 .pg-card-meta-text {
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -694,54 +738,37 @@ html[data-reduce-motion] .pg-stage {
   display: flex;
   align-items: center;
   align-self: flex-start;
-  margin-left: 4px;
+  padding: 12px 8px 0 0;
 }
 
 .pg-card-btn {
   font-size: 12px;
-  padding: 3px 10px;
-  height: 28px;
+  padding: 3px 9px;
+  height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--bg-hover);
+  color: var(--text-1);
+  cursor: pointer;
+}
+
+.pg-card-btn:hover {
+  background: var(--bg-active);
 }
 
 .pg-card-btn--update {
   color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 .pg-card-status {
-  padding: 3px 8px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 999px;
-  color: var(--text-3);
+  padding: 3px 4px;
+  color: var(--text-2);
   font-size: 11px;
   white-space: nowrap;
 }
 
 .pg-card-status--installed {
   color: var(--green);
-  border-color: rgba(76, 180, 135, 0.35);
-  background: rgba(76, 180, 135, 0.08);
-}
-
-.pg-details-name {
-  margin: 0;
-  color: var(--text-1);
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.pg-details-id {
-  margin-top: 2px;
-  color: var(--text-3);
-  font-family: 'Geist Mono', monospace;
-  font-size: 11px;
-}
-
-.pg-details-desc {
-  margin: 10px 0;
-  color: var(--text-2);
-  font-size: 12.5px;
-  line-height: 1.5;
 }
 
 /* ---- Marketplaces ---- */
@@ -813,12 +840,14 @@ html[data-reduce-motion] .pg-stage {
   flex-shrink: 0;
   width: 36px;
   height: 36px;
-  border-radius: var(--radius);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.05);
+  border-radius: 9px;
   color: var(--text-2);
   user-select: none;
   overflow: hidden;
+}
+
+.pg-icon-tile[data-fallback] {
+  background: var(--bg-hover);
 }
 
 .pg-icon-image {
@@ -863,151 +892,338 @@ html[data-reduce-motion] .pg-spin {
 }
 
 
-/* ---- Plugin Detail Modal ---- */
+/* ---- Plugin detail overview ---- */
 
-.pg-detail-modal {
-  width: min(500px, 100%);
+.dv-modal:is(.pg-detail-modal, .pg-install-review) {
+  --pg-detail-inset: clamp(16px, 4vw, 24px);
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  width: min(520px, 100%);
+  padding: 0;
+  overflow: hidden;
 }
 
-.pg-detail-modal-head {
+.pg-detail-header {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  flex: none;
+  align-items: center;
   gap: 12px;
+  padding: 20px var(--pg-detail-inset) 14px;
 }
 
-.pg-detail-modal-header-main {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-width: 0;
+.pg-detail-identity {
   flex: 1;
-}
-
-.pg-detail-modal-header-info {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
   min-width: 0;
-  flex: 1;
+  overflow-wrap: anywhere;
 }
 
-.pg-detail-modal-title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex-wrap: wrap;
-}
-
-.pg-detail-modal .pg-details-name {
+.pg-detail-identity h2 {
   margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-1);
-  letter-spacing: -0.01em;
+  font-size: 23px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
 }
 
-.pg-version-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.04);
-  margin-left: 0;
-}
-
-.pg-detail-modal-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--text-3);
-  flex-wrap: wrap;
-}
-
-.pg-detail-modal-author {
-  color: var(--text-3);
+.pg-detail-identity p {
+  margin: 4px 0 0;
+  color: var(--text-2);
   font-size: 12px;
 }
 
-.pg-detail-modal-body {
+.pg-detail-header .dv-modal-close {
+  flex: none;
+  align-self: flex-start;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.pg-detail-body {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-height: 0;
+  padding: 4px var(--pg-detail-inset) 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
 }
 
-.pg-detail-modal .pg-details-desc {
+.pg-detail-description {
   margin: 0;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.pg-detail-access {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--bg-hover);
+  color: var(--text-2);
+  font-size: 12.5px;
   line-height: 1.5;
 }
 
-.pg-detail-modal .pg-review {
-  margin: 0;
-  background: rgba(255, 255, 255, 0.02);
-}
-
-.pg-detail-modal .pg-facts {
-  margin-top: 0;
-}
-
-.pg-homepage-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: 100%;
-  height: 34px;
-  font-size: 12.5px;
-}
-
-/* The address itself, under the button that asks the shell to open it: a refusal
-   there is silent, so the words have to be readable and copyable on their own. */
-.pg-detail-modal-homepage {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-}
-
-.pg-homepage-url {
-  font-family: 'Geist Mono', monospace;
-  font-size: 11.5px;
-  color: var(--text-3);
-  word-break: break-all;
-}
-
-.pg-detail-modal .pg-why-not {
-  margin: 0;
+.pg-detail-access-icon {
+  margin-top: 1px;
   color: var(--accent);
+}
+
+.pg-detail-access[data-warning] {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.pg-detail-access h3 {
+  margin: 0;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pg-detail-access p,
+.pg-detail-access .pg-powers {
+  margin: 4px 0 0;
+}
+
+.pg-detail-warning {
+  color: var(--text-1);
+  font-weight: 500;
+}
+
+.pg-detail-technical {
+  border-top: 1px solid var(--line);
+  color: var(--text-2);
   font-size: 12px;
 }
 
-.pg-detail-modal-foot > button {
-  width: 100%;
-  justify-content: center;
+.pg-detail-technical summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding: 8px 0 0;
+  color: var(--text-1);
+  font-weight: 500;
+  list-style: none;
+  cursor: pointer;
 }
 
-.pg-detail-modal-foot {
+.pg-detail-technical summary::-webkit-details-marker {
+  display: none;
+}
+
+.pg-detail-technical summary:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pg-detail-technical[open] summary > svg {
+  rotate: 180deg;
+}
+
+.pg-detail-technical dl {
   display: grid;
-  grid-template-columns: 1fr 1fr;
   gap: 8px;
-  margin-top: 4px;
-  padding-top: 14px;
+  margin: 9px 0 0;
+}
+
+.pg-detail-technical dl > div {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.pg-detail-technical dd {
+  margin: 0;
+  color: var(--text-1);
+}
+
+.pg-detail-unavailable {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.pg-detail-footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px var(--pg-detail-inset);
   border-top: 1px solid var(--line);
 }
 
-.pg-detail-modal-foot .dv-act {
-  justify-content: center;
-  background: #fff;
-  color: #1c1c1c;
+.pg-detail-next {
+  margin-inline-start: auto;
 }
+
+.pg-detail-footer .dv-act {
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.pg-detail-footer .pg-detail-website {
+  padding-inline: 0 8px;
+  border-color: transparent;
+}
+
+.pg-detail-footer .pg-detail-website > svg,
+.pg-detail-footer .pg-detail-primary > svg {
+  color: inherit;
+}
+
+.pg-detail-footer .pg-detail-primary {
+  background: var(--text-1);
+  color: var(--bg-app);
+  font-weight: 600;
+}
+
+.pg-detail-footer .pg-detail-primary:hover {
+  background: #fff;
+  color: var(--bg-app);
+}
+
+.pg-detail-status {
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.pg-detail-status[data-installed] {
+  color: var(--green);
+}
+
+@media (max-width: 639px) {
+  .pg-detail-footer .dv-act {
+    min-height: 44px;
+  }
+}
+
+/* The install review uses the overview's shell, with room for scope choices. */
+.dv-modal.pg-install-review {
+  width: min(560px, 100%);
+}
+
+.pg-detail-identity .pg-install-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+
+.pg-install-review > .pg-note {
+  padding-inline: var(--pg-detail-inset);
+}
+
+.pg-install-body > .pg-note {
+  margin: 0;
+}
+
+.pg-install-scope {
+  display: grid;
+  gap: 14px;
+}
+
+.pg-install-scope fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pg-install-scope legend,
+.pg-install-notes h3 {
+  margin: 0 0 8px;
+  padding: 0;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pg-install-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 194px), 1fr));
+  gap: 6px;
+}
+
+.pg-install-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.pg-install-option input {
+  flex: none;
+  margin: 0;
+  color-scheme: dark;
+  accent-color: var(--accent);
+}
+
+.pg-install-option:has(input:checked) {
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  color: var(--text-1);
+}
+
+.pg-install-option:has(input:focus-visible) {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pg-install-option:has(input:disabled) {
+  cursor: default;
+}
+
+.pg-install-scope p {
+  margin: 7px 0 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.pg-install-notes {
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.pg-install-notes h4 {
+  margin: 8px 0 3px;
+  color: var(--text-1);
+  font-size: inherit;
+}
+
+.pg-install-notes .pg-powers,
+.pg-install-facts dd .pg-powers {
+  margin: 0;
+}
+
+.pg-install-facts .pg-detail-description {
+  margin-top: 8px;
+}
+
+.pg-install-footer {
+  justify-content: flex-end;
+}
+
+@media (max-width: 639px) {
+  .pg-install-option {
+    min-height: 44px;
+  }
+}
+
 
 /* A refresh that failed: the sentence and its retry on one row, so it
    reads as a notice about the list rather than as another list item. */
@@ -1016,18 +1232,6 @@ html[data-reduce-motion] .pg-spin {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-}
-
-/* who a plugin is for: the scope picker in the review, and the project a
-   project scope names, under it */
-.pg-scope .pn-pick button {
-  padding: 6px 8px;
-}
-
-.pg-scope-projects {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
 }
 
 /* a plugin waiting for this computer's review */
