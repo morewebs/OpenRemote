@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -23,8 +23,10 @@ async function waitFor(check, message) {
 
 for (const [config, index] of [['vite.config.js', 'index.html'], ['vite.web.config.js', 'web.html']]) {
   test(`${config} watches frontend edits, not other trees`, async (t) => {
-    const root = await mkdtemp(join(tmpdir(), 'openremote-watch-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    const fixture = await mkdtemp(join(await realpath(tmpdir()), 'openremote-watch-'))
+    t.after(() => rm(fixture, { recursive: true, force: true }))
+    const root = join(fixture, 'project')
+    const alias = join(fixture, 'project-link')
     const put = async (file, contents = 'initial') => {
       const dest = join(root, file)
       await mkdir(dirname(dest), { recursive: true })
@@ -36,9 +38,11 @@ for (const [config, index] of [['vite.config.js', 'index.html'], ['vite.web.conf
     const skipped = [edit, '.scratch/checkout/src/App.jsx', 'dist/assets/app.js',
       'dist-web/assets/app.js', 'daemon/crates/app.rs', 'src-tauri/src/main.rs', 'other-tree/file.js']
     await Promise.all([...kept, ...skipped].map((file) => put(file)))
+    // Vite resolves the project alias before it creates the watcher.
+    await symlink(root, alias, process.platform === 'win32' ? 'junction' : 'dir')
 
     const server = await createServer({
-      root, configFile: join(repo, config), server: { hmr: false, ws: false },
+      root: alias, configFile: join(repo, config), server: { hmr: false, ws: false },
     })
     try {
       const watched = () => new Set(Object.entries(server.watcher.getWatched())

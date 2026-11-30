@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
 function fixture(t) {
-  const root = mkdtempSync(path.join(tmpdir(), 'openremote-dev-app-'))
+  // The Node launcher resolves its entry point through temp directory aliases.
+  const root = mkdtempSync(path.join(realpathSync(tmpdir()), 'openremote-dev-app-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const write = (file, text) => {
     const target = path.join(root, file)

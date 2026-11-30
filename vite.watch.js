@@ -1,15 +1,14 @@
-import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { isAbsolute, relative, sep } from 'node:path'
 
 const frontendDirs = new Set(['src', 'public'])
 
 export function frontendWatch() {
+  let root
   return {
     name: 'openremote-frontend-watch',
     apply: 'serve',
     config(config) {
       if (config.server?.watch === null) return
-      const root = resolve(config.root ?? '.')
-
       return {
         server: {
           watch: {
@@ -30,6 +29,10 @@ export function frontendWatch() {
           },
         },
       }
+    },
+    configResolved(config) {
+      // Vite can canonicalize a symlink or junction before the watcher starts.
+      root = config.root
     },
   }
 }
