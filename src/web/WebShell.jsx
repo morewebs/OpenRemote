@@ -24,7 +24,7 @@ import './web-shell.css'
 
 const STATIC = new Set(['new', 'machines', 'account', 'settings', 'teams'])
 
-function Shell({ onSignOut, target }) {
+function Shell({ onSignOut, target, pairedMachine }) {
   const {
     sessions,
     chats,
@@ -40,8 +40,8 @@ function Shell({ onSignOut, target }) {
     cloud,
   } = useConsole()
   const requestTeams = useCallback((method, path, body, signal) =>
-    webTeamsRequest(target, method, path, body, signal), [target.api, target.issuer])
-  const directory = useTeams(requestTeams, cloud?.account?.id)
+    webTeamsRequest(target, method, path, body, signal), [target?.api, target?.issuer])
+  const directory = useTeams(requestTeams, pairedMachine ? null : cloud?.account?.id)
   const [view, setView] = useState('new')
   const [setupSeed, setSetupSeed] = useState(null)
   const [history, setHistory] = useState(['new'])
@@ -163,7 +163,7 @@ function Shell({ onSignOut, target }) {
                 }}
               />
             )}
-            {view === 'account' && <WebAccountView onSignOut={onSignOut} onOpenTeams={() => go('teams')} />}
+            {view === 'account' && <WebAccountView onSignOut={onSignOut} onOpenTeams={() => go('teams')} pairedMachine={pairedMachine} />}
             {view === 'teams' && <TeamsView key={cloud?.account?.id} directory={directory} email={cloud?.account?.email} signedIn />}
             {view === 'settings' && <WebSettingsView />}
             {!STATIC.has(view) &&
@@ -185,17 +185,18 @@ function Shell({ onSignOut, target }) {
   )
 }
 
-export default function WebShell({ machine, peer, tokens, target, onSignOut }) {
+export default function WebShell({ machine, peer, tokens, target, onSignOut, paired = false }) {
   return (
     <WebConsoleProvider
       peer={peer}
       tokens={tokens}
       target={target}
       initialMachineId={machine?.id ?? null}
+      pairedMachine={paired ? machine : null}
       onSignOut={onSignOut}
     >
       <KeyboardProvider>
-        <Shell onSignOut={onSignOut} target={target} />
+        <Shell onSignOut={onSignOut} target={target} pairedMachine={paired ? machine : null} />
       </KeyboardProvider>
     </WebConsoleProvider>
   )

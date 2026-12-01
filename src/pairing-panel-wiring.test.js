@@ -15,7 +15,7 @@ test('visiting Mobile reads guests but only an explicit click mints an invite', 
 })
 
 test('only a successful guest list can show the empty state', () => {
-  assert.match(pairing, /!guests\s*\? <LoadingIndicator[\s\S]*guests\.length === 0 \? <p[^>]+>No guest phones yet/)
+  assert.match(pairing, /!guests\s*\? <LoadingIndicator[\s\S]*guests\.length === 0 \? <p[^>]+>No paired phones yet/)
   assert.match(pairing, /if \(!disposed\) setListError\(pairingError\(err\)\)/)
 })
 

@@ -1,7 +1,9 @@
-//! Read-only, account-free phone access. The outbound socket can carry
-//! exactly two encrypted messages: redeem an invite or read the guest view.
+//! QR pairing and the account-free OpenRemote Web transport.
+
+mod workspace;
 
 use std::{
+    collections::HashSet,
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
     time::Duration,
@@ -18,7 +20,7 @@ use axum::{
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use futures_util::{SinkExt, StreamExt};
 use openremote_cloud::{https::Http, sha256};
-use openremote_core::{fsx::write_private, now_ms};
+use openremote_core::{SessionId, fsx::write_private, model::Session, now_ms};
 use ring::{
     aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
     rand::{SecureRandom, SystemRandom},
@@ -50,6 +52,8 @@ struct Guest {
     name: String,
     paired_at: i64,
     secret: Secret,
+    #[serde(default)]
+    workspace: bool,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -61,6 +65,7 @@ struct Saved {
 struct Invite {
     secret: Secret,
     expires: tokio::time::Instant,
+    workspace: bool,
 }
 
 #[derive(Default)]
@@ -90,6 +95,7 @@ pub struct GuestHost {
     base: Option<String>,
     inner: Mutex<Inner>,
     actions: tokio::sync::Mutex<()>,
+    creating: Arc<Mutex<HashSet<String>>>,
     wake: Notify,
     online: watch::Sender<bool>,
 }
@@ -123,6 +129,7 @@ impl GuestHost {
             base: api_base(base),
             inner: Mutex::new(state),
             actions: tokio::sync::Mutex::new(()),
+            creating: Arc::default(),
             wake: Notify::new(),
             online: watch::channel(false).0,
         });
@@ -141,6 +148,7 @@ impl GuestHost {
     pub fn control_router(self: &Arc<Self>) -> Router {
         Router::new()
             .route("/pairing/code", post(mint))
+            .route("/pairing/workspace-code", post(mint_workspace))
             .route("/pairing/cancel", post(cancel))
             .route("/pairing/phones", get(phones))
             .route("/pairing/phones/{id}/revoke", post(revoke))
@@ -158,7 +166,7 @@ impl GuestHost {
             .iter()
             .flat_map(|saved| &saved.phones)
             .map(
-                |phone| json!({ "id": phone.id, "name": phone.name, "paired_at": phone.paired_at }),
+                |phone| json!({ "id": phone.id, "name": phone.name, "paired_at": phone.paired_at, "workspace": phone.workspace }),
             )
             .collect();
         json!({
@@ -213,7 +221,7 @@ impl GuestHost {
                     let reply = match msg {
                         Some(Ok(Message::Binary(raw))) if raw.len() <= 2048 => {
                             if self.inner().host_needed().is_none() { return }
-                            Message::Binary(self.handle(&raw).unwrap_or_default().into())
+                            Message::Binary(self.handle_web(&raw).await.unwrap_or_default().into())
                         },
                         // Reading the ping queues its pong in tungstenite.
                         Some(Ok(Message::Ping(_))) => {
@@ -235,6 +243,10 @@ impl GuestHost {
         let mut inner = self.inner();
         let saved = inner.saved.as_ref()?;
         let invite = packet.key == "invite";
+        let phone = (!invite)
+            .then(|| Uuid::parse_str(&packet.key).ok())
+            .flatten()
+            .and_then(|id| saved.phones.iter().find(|p| p.id == id));
         let secret = if invite {
             let code = inner.invite.as_ref()?;
             if code.expires <= tokio::time::Instant::now() {
@@ -242,30 +254,30 @@ impl GuestHost {
             }
             code.secret
         } else {
-            let id = Uuid::parse_str(&packet.key).ok()?;
-            saved.phones.iter().find(|p| p.id == id)?.secret
+            phone?.secret
         };
-        let key = aead(&secret)?;
-        let nonce = decode_array::<12>(&packet.nonce)?;
-        let mut clear = URL_SAFE_NO_PAD.decode(&packet.ciphertext).ok()?;
-        let clear = key
-            .open_in_place(
-                Nonce::assume_unique_for_key(nonce),
-                Aad::from(format!("{PREFIX}/request/{}", packet.key)),
-                &mut clear,
-            )
-            .ok()?;
-        let value = match (invite, serde_json::from_slice::<Operation>(clear).ok()?) {
-            (false, Operation::Home) => self.projection(),
+        let operation = read_operation(&packet, &secret)?;
+        let asks_workspace = matches!(&operation, Operation::PairWorkspace(_));
+        let value = match (phone, operation) {
+            (Some(phone), Operation::Home) => self.projection(phone.workspace),
             (
-                true,
-                Operation::Pair {
+                None,
+                Operation::Pair(PairBody {
                     phone,
                     secret,
                     name,
-                },
+                })
+                | Operation::PairWorkspace(PairBody {
+                    phone,
+                    secret,
+                    name,
+                }),
             ) => {
                 let secret = decode_array::<32>(&secret)?;
+                let workspace = inner.invite.as_ref()?.workspace;
+                if workspace != asks_workspace {
+                    return None;
+                }
                 if saved.phones.len() >= MAX_GUESTS {
                     json!({"error": "This computer has no free guest slots. Remove a phone and try again."})
                 } else if saved.phones.iter().any(|p| p.id == phone) {
@@ -277,41 +289,76 @@ impl GuestHost {
                         secret,
                         name: clean_name(name.as_deref()),
                         paired_at: now_ms(),
+                        workspace,
                     });
                     if self.save(&next).is_err() {
                         json!({"error": "The computer could not save guest access. Try again."})
                     } else {
                         inner.saved = Some(next);
                         inner.invite = None;
-                        self.projection()
+                        self.projection(workspace)
                     }
                 }
             }
             _ => return None,
         };
-        let response_nonce = random::<12>()?;
-        let mut ciphertext = serde_json::to_vec(&value).ok()?;
-        key.seal_in_place_append_tag(
-            Nonce::assume_unique_for_key(response_nonce),
-            Aad::from(format!("{PREFIX}/response/{}", packet.nonce)),
-            &mut ciphertext,
-        )
-        .ok()?;
-        serde_json::to_vec(&json!({
-            "nonce": URL_SAFE_NO_PAD.encode(response_nonce),
-            "ciphertext": URL_SAFE_NO_PAD.encode(ciphertext),
-        }))
-        .ok()
+        seal_reply(&packet, &secret, value)
     }
 
-    fn projection(&self) -> Value {
-        fn label(text: &str, limit: usize) -> String {
-            text.chars()
-                .filter(|c| !c.is_control())
-                .take(limit)
-                .collect()
+    async fn handle_web(&self, raw: &[u8]) -> Option<Vec<u8>> {
+        let packet: Packet = serde_json::from_slice(raw).ok()?;
+        if packet.key == "invite" {
+            return self.handle(raw);
         }
+        let id = Uuid::parse_str(&packet.key).ok()?;
+        let (phone, room) = {
+            let inner = self.inner();
+            let saved = inner.saved.as_ref()?;
+            let phone = saved.phones.iter().find(|phone| phone.id == id)?.clone();
+            (phone, room(&saved.host_secret))
+        };
+        let Operation::Workspace {
+            method,
+            path,
+            body,
+            issued_at,
+        } = read_operation(&packet, &phone.secret)?
+        else {
+            return self.handle(raw);
+        };
+        if !phone.workspace {
+            return seal_reply(
+                &packet,
+                &phone.secret,
+                workspace::answer(
+                    403,
+                    json!({
+                        "error": "Scan a new code to open this computer in OpenRemote Web."
+                    }),
+                ),
+            );
+        }
+        let result = self
+            .workspace(id, &room, &method, &path, body, issued_at)
+            .await;
+        seal_reply(&packet, &phone.secret, result)
+    }
+
+    fn is_local(&self, chat: &Session) -> bool {
+        chat.executor.is_none() || chat.executor == self.app.cloud.device_id()
+    }
+
+    fn local_chat(&self, id: SessionId) -> Option<Session> {
+        self.app
+            .supervisor
+            .session(&id)
+            .ok()
+            .filter(|chat| self.is_local(chat))
+    }
+
+    fn projection(&self, workspace: bool) -> Value {
         let mut recent = self.app.supervisor.sessions();
+        recent.retain(|chat| self.is_local(chat));
         recent.sort_by_key(|chat| std::cmp::Reverse(chat.updated_at));
         let chats: Vec<_> = recent
             .iter()
@@ -335,8 +382,17 @@ impl GuestHost {
         json!({
             "computer": { "name": label(&openremote_core::hostname(), 128), "harnesses": harnesses },
             "chats": chats,
+            "workspace": workspace,
+            "server_time": now_ms(),
         })
     }
+}
+
+fn label(text: &str, limit: usize) -> String {
+    text.chars()
+        .filter(|c| !c.is_control())
+        .take(limit)
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -350,11 +406,53 @@ struct Packet {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Operation {
     Home,
-    Pair {
-        phone: Uuid,
-        secret: String,
-        name: Option<String>,
+    Workspace {
+        method: String,
+        path: String,
+        body: Value,
+        issued_at: i64,
     },
+    Pair(PairBody),
+    PairWorkspace(PairBody),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PairBody {
+    phone: Uuid,
+    secret: String,
+    name: Option<String>,
+}
+
+fn read_operation(packet: &Packet, secret: &Secret) -> Option<Operation> {
+    let key = aead(secret)?;
+    let nonce = decode_array::<12>(&packet.nonce)?;
+    let mut clear = URL_SAFE_NO_PAD.decode(&packet.ciphertext).ok()?;
+    let clear = key
+        .open_in_place(
+            Nonce::assume_unique_for_key(nonce),
+            Aad::from(format!("{PREFIX}/request/{}", packet.key)),
+            &mut clear,
+        )
+        .ok()?;
+    serde_json::from_slice(clear).ok()
+}
+
+fn seal_reply(packet: &Packet, secret: &Secret, value: Value) -> Option<Vec<u8>> {
+    let nonce = random::<12>()?;
+    let mut ciphertext = serde_json::to_vec(&value).ok()?;
+    aead(secret)?
+        .seal_in_place_append_tag(
+            Nonce::assume_unique_for_key(nonce),
+            Aad::from(format!("{PREFIX}/response/{}", packet.nonce)),
+            &mut ciphertext,
+        )
+        .ok()?;
+    serde_json::to_vec(&json!({
+        "nonce": URL_SAFE_NO_PAD.encode(nonce),
+        "ciphertext": URL_SAFE_NO_PAD.encode(ciphertext),
+    }))
+    .ok()
 }
 
 fn random<const N: usize>() -> Option<[u8; N]> {
@@ -422,6 +520,14 @@ fn error(status: StatusCode, why: &'static str) -> Response {
 }
 
 async fn mint(State(host): State<Arc<GuestHost>>) -> Response {
+    mint_for(host, false).await
+}
+
+async fn mint_workspace(State(host): State<Arc<GuestHost>>) -> Response {
+    mint_for(host, true).await
+}
+
+async fn mint_for(host: Arc<GuestHost>, workspace: bool) -> Response {
     let _action = host.actions.lock().await;
     let Some(base) = &host.base else {
         return error(
@@ -477,6 +583,7 @@ async fn mint(State(host): State<Arc<GuestHost>>) -> Response {
         inner.invite = Some(Invite {
             secret,
             expires: tokio::time::Instant::now() + ttl,
+            workspace,
         });
         host_secret
     };
@@ -604,6 +711,7 @@ mod tests {
         let new_invite = |lifetime| Invite {
             secret: invite_key,
             expires: tokio::time::Instant::now() + lifetime,
+            workspace: true,
         };
         let initial = Saved {
             host_secret: [2; 32],
@@ -611,7 +719,7 @@ mod tests {
         };
         host.save(&initial).unwrap();
         host.inner().saved = Some(initial);
-        let ask = json!({"op":"pair", "phone":phone, "secret":URL_SAFE_NO_PAD.encode(phone_key), "name":"Test phone"});
+        let ask = json!({"op":"pair_workspace", "phone":phone, "secret":URL_SAFE_NO_PAD.encode(phone_key), "name":"Test phone"});
         let join = packet("invite", &invite_key, ask.clone());
         host.inner().invite = Some(new_invite(Duration::ZERO));
         assert!(
@@ -619,6 +727,12 @@ mod tests {
             "expired invites cannot be used"
         );
         host.inner().invite = Some(new_invite(Duration::from_secs(60)));
+        let mut wrong_scope = ask.clone();
+        wrong_scope["op"] = json!("pair");
+        assert!(
+            host.handle(&packet("invite", &invite_key, wrong_scope))
+                .is_none()
+        );
         assert!(
             host.handle(&packet("invite", &[6; 32], ask)).is_none(),
             "wrong key"
@@ -637,7 +751,9 @@ mod tests {
         let next = packet(&id, &phone_key, json!({"op":"home"}));
         let reload = self::host(dir.path());
         let reply = reload.handle(&check).unwrap();
-        assert_eq!(read(&phone_key, &check, &reply), Some(projection));
+        let reopened = read(&phone_key, &check, &reply).unwrap();
+        assert_eq!(reopened["computer"], projection["computer"]);
+        assert_eq!(reopened["workspace"], true);
         assert!(
             read(&phone_key, &next, &reply).is_none(),
             "a stale response cannot satisfy a new request"
@@ -652,6 +768,34 @@ mod tests {
                 .handle(&packet(&id, &phone_key, json!({"op":"run"})))
                 .is_none()
         );
+        for (path, expected) in [
+            ("/sessions", 200),
+            ("/cloud/devices", 403),
+            ("/fs/dirs", 403),
+        ] {
+            let request = packet(
+                &id,
+                &phone_key,
+                json!({
+                    "op": "workspace", "method": "GET", "path": path, "body": null, "issued_at": now_ms(),
+                }),
+            );
+            let response = reload.handle_web(&request).await.unwrap();
+            assert_eq!(
+                read(&phone_key, &request, &response).unwrap()["status"],
+                expected
+            );
+        }
+        reload.inner().saved.as_mut().unwrap().phones[0].workspace = false;
+        let legacy = packet(
+            &id,
+            &phone_key,
+            json!({
+                "op": "workspace", "method": "GET", "path": "/sessions", "body": null, "issued_at": now_ms(),
+            }),
+        );
+        let response = reload.handle_web(&legacy).await.unwrap();
+        assert_eq!(read(&phone_key, &legacy, &response).unwrap()["status"], 403);
         assert_eq!(
             revoke(State(reload.clone()), Path(phone)).await.status(),
             200

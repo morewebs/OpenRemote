@@ -39,6 +39,7 @@ export default function PairingSection() {
   const [copied, setCopied] = useState(false)
   const [showLink, setShowLink] = useState(false)
   const [confirm, setConfirm] = useState(null)
+  const [allowWorkspace, setAllowWorkspace] = useState(false)
   const actionFocus = useRef(null)
   const scanHeading = useRef(null)
   const createButton = useRef(null)
@@ -56,7 +57,7 @@ export default function PairingSection() {
         setListError(null)
         if (live && !next.invite_active) {
           const joined = next.phones.find((phone) => !live.known.has(phone.id))
-          setStatus(joined ? `${phoneName(joined.name)} connected as a guest.`
+          setStatus(joined ? `${phoneName(joined.name)} paired with this computer.`
             : 'This code is no longer active. Create a new one to connect a phone.')
           setLive(null)
         }
@@ -93,10 +94,11 @@ export default function PairingSection() {
     setError(null)
     setStatus(null)
     try {
-      const answer = await (action === 'revoke' ? api.revoke(id) : api[action]())
+      const answer = await api[action](id)
       setSnapshot(answer)
       setListError(null)
       if (action === 'start') {
+        setAllowWorkspace(false)
         actionFocus.current = 'scan'
         setCopied(false)
         setShowLink(false)
@@ -128,7 +130,7 @@ export default function PairingSection() {
       <header className="guest-section-head">
         <span className="guest-mark" aria-hidden="true"><ShieldCheck size={21} weight="duotone" /></span>
         <div>
-          <h2 id="guest-heading">Guest access</h2>
+          <h2 id="guest-heading">QR pairing</h2>
           <p>Connect a phone from any network without signing in.</p>
         </div>
       </header>
@@ -142,7 +144,7 @@ export default function PairingSection() {
           </h3>
           {active ? (
             <>
-              <p>Open the link on your phone and choose <strong>Connect as guest</strong>.</p>
+              <p>Open the link on your phone and choose <strong>Connect phone</strong>.</p>
               <div className="guest-clock">
                 <Timer size={15} aria-hidden="true" /> {clock}
               </div>
@@ -162,10 +164,15 @@ export default function PairingSection() {
             </>
           ) : (
             <>
-              <p>Show the computer’s available Apps and recent chat titles on a phone. Guests can’t open or control chats.</p>
+              <p>Use the OpenRemote Web console without signing in. Share the code only with someone you trust to use this computer’s Apps and chats.</p>
+              <label className="guest-workspace-consent">
+                <input type="checkbox" checked={allowWorkspace}
+                  onChange={(event) => setAllowWorkspace(event.target.checked)} />
+                Allow this phone to read and send messages to local chats
+              </label>
               <div className="guest-actions">
                 <button type="button" className="pn-btn guest-primary" ref={createButton}
-                  disabled={!!busy} onClick={() => change('start')}>
+                  disabled={!!busy || !allowWorkspace} onClick={() => change('start')}>
                   {busy === 'start' ? <LoadingIndicator label="Creating code" size="small" /> : (
                     <><QrCode size={16} aria-hidden="true" /> {live ? 'Create a new code' : 'Create pairing code'}</>
                   )}
@@ -180,7 +187,7 @@ export default function PairingSection() {
 
       <div className="guest-roster">
         <div className="guest-roster-head">
-          <h3>Guest phones</h3>
+          <h3>Paired phones</h3>
           {guests?.length > 0 && !listError && (
             <span className="guest-status">
               <span className={`dv-dot dv-dot--${snapshot.relay_online ? 'online' : 'offline'}`} />
@@ -190,8 +197,8 @@ export default function PairingSection() {
         </div>
         {listError ? <p className="guest-feedback guest-error" role="alert">{listError}</p>
           : snapshot?.notice ? <p className="guest-feedback" role="status">{snapshot.notice}</p>
-          : !guests ? <LoadingIndicator label="Loading guest phones" size="small" />
-          : guests.length === 0 ? <p className="guest-empty">No guest phones yet.</p> : null}
+          : !guests ? <LoadingIndicator label="Loading paired phones" size="small" />
+          : guests.length === 0 ? <p className="guest-empty">No paired phones yet.</p> : null}
         {guests?.length > 0 && (
           <ul className="guest-list">
             {guests.map((phone) => (

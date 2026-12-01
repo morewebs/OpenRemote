@@ -69,7 +69,7 @@ async function guestView(method, path) {
 export function pairingApi() {
   return {
     start: async () => {
-      const result = await guestView('POST', '/pairing/code')
+      const result = await guestView('POST', '/pairing/workspace-code')
       if (typeof result.url !== 'string' || !Number.isFinite(result.expires_at)) {
         throw new Error('OpenRemote could not read the new pairing code. Try again.')
       }

@@ -33,6 +33,7 @@ export function WebConsoleProvider({
   tokens,
   target,
   initialMachineId = null,
+  pairedMachine = null,
   onSignOut,
   children,
 }) {
@@ -90,6 +91,7 @@ export function WebConsoleProvider({
   // The browser takes its seat in the account once. The id is what the
   // desktop's `thisDevice` means: a device of the account, never a machine.
   useEffect(() => {
+    if (pairedMachine) return undefined
     let cancelled = false
     ;(async () => {
       try {
@@ -117,12 +119,17 @@ export function WebConsoleProvider({
     return () => {
       cancelled = true
     }
-  }, [peer, apiBase, issuer, access])
+  }, [peer, apiBase, issuer, access, pairedMachine])
 
   // The account's devices come from the gateway, with the account tokens.
   // This is the one route the browser calls directly rather than through a
   // machine: it is what tells the page which machines exist.
   const refreshDevices = useCallback(async () => {
+    if (pairedMachine) {
+      setDevices([pairedMachine])
+      setDevicesAnswered(true)
+      return
+    }
     if (!apiBase || !access) return
     try {
       const response = await accountFetch({ api: apiBase, issuer }, '/devices')
@@ -150,7 +157,7 @@ export function WebConsoleProvider({
       })
       throw err
     }
-  }, [apiBase, issuer, access])
+  }, [apiBase, issuer, access, pairedMachine])
 
   // The chat list: every online machine's summary, merged, with the first
   // rows' own logs read to recover the Session facts the summary omits.
@@ -158,6 +165,15 @@ export function WebConsoleProvider({
     if (summaryInFlight.current) return
     summaryInFlight.current = true
     try {
+      if (pairedMachine) {
+        const list = await apiFor(pairedMachine.id).sessions()
+        if (alive.current) {
+          setSessions(list)
+          setSessionsAnswered(true)
+          setConnection({ state: 'connected' })
+        }
+        return
+      }
       const machines = machineList(devices).filter((device) => device.online !== false)
       const payloads = await Promise.all(
         machines.map(async (machine) => {
@@ -203,10 +219,21 @@ export function WebConsoleProvider({
       if (!alive.current) return
       setSessions(rows.map((row) => hydrated.current.get(row.id) ?? syncedSession(row, [])))
       setSessionsAnswered(true)
+    } catch (error) {
+      if (pairedMachine && alive.current) {
+        setConnection({ state: 'error', error: error.message })
+        if (error.status === 404) {
+          setChats({})
+          setSessions([])
+          hydrated.current.clear()
+          cursors.current.clear()
+        }
+      }
+      throw error
     } finally {
       summaryInFlight.current = false
     }
-  }, [devices, apiFor])
+  }, [devices, apiFor, pairedMachine])
 
   useEffect(() => {
     return startPolling(refreshDevices, { interval: 30000, maxDelay: 120000 })
@@ -257,13 +284,13 @@ export function WebConsoleProvider({
       }
     }
     for (const id of watched) {
-      stops.push(startPolling(() => tick(id)))
+      stops.push(startPolling(() => tick(id), pairedMachine ? { interval: 2500 } : undefined))
     }
     return () => {
       cancelled = true
       for (const stop of stops) stop()
     }
-  }, [watched, apiFor])
+  }, [watched, apiFor, pairedMachine])
 
   // The selected machine's capabilities and projects. The capabilities are
   // also what ChatView reads for the open chat's harness, so opening a chat
@@ -367,7 +394,7 @@ export function WebConsoleProvider({
         permissionMode,
         fast,
         endpointId,
-        synced: true,
+        synced: !pairedMachine,
       })
       ensureChat(session)
       setSessions((current) => [session, ...current.filter((row) => row.id !== session.id)])
@@ -395,7 +422,7 @@ export function WebConsoleProvider({
       delivery.catch(() => {})
       return session.id
     },
-    [apiFor, ensureChat],
+    [apiFor, ensureChat, pairedMachine],
   )
 
   const sendPrompt = useCallback(

@@ -12,6 +12,8 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { frontendWatch } from './vite.watch.js'
 
+const pairingFixture = process.env.OPENREMOTE_PAIRING_FIXTURE
+
 // A static host answers the address with the trailing slash from the folder's
 // `index.html`, so the page a person opens at `/app/` has to carry that name.
 // The source keeps its own name because the desktop build owns `index.html` at
@@ -46,6 +48,12 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5176,
     strictPort: true,
+    proxy: /^http:\/\/127\.0\.0\.1:\d+$/.test(pairingFixture ?? '') ? {
+      '/app/__pairing-fixture': {
+        target: pairingFixture,
+        rewrite: (path) => path.replace('/app/__pairing-fixture', '/v1/openremote'),
+      },
+    } : undefined,
   },
   preview: {
     host: '127.0.0.1',

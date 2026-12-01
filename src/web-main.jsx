@@ -29,12 +29,15 @@ import { accountTokens } from './web/account-session.js'
 import { clearDevice, clearTokens, loadDevice, loadTokens, saveDevice } from './web/session.js'
 import WebShell from './web/WebShell.jsx'
 import SignInSurface from './web/SignInSurface.jsx'
+import PairedEntry from './web/PairedEntry.jsx'
+import { pairingRoute } from './web/paired-link.js'
 import RootBoundary from './RootBoundary.jsx'
 
 // Before first paint: the persisted reduce-motion, density and privacy mode,
 // so the page never flashes animated, mis-spaced or readable.
 restoreBootPrefs(document, window.location)
 openLinksOutside(document)
+const pairing = pairingRoute(window.location, window.history)
 
 function WebRoot() {
   const [route, setRoute] = useState({ step: 'booting' })
@@ -137,6 +140,6 @@ function WebRoot() {
 
 createRoot(document.getElementById('root')).render(
   <RootBoundary>
-    <WebRoot />
+    {pairing ? <PairedEntry pairing={pairing} /> : <WebRoot />}
   </RootBoundary>,
 )

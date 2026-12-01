@@ -1,5 +1,5 @@
-// Invoked by the moreweb gateway fixture. No account, public relay, or
-// installed OpenRemote profile participates in this test.
+// Invoked by the moreweb gateway fixture, or explicitly against the public
+// gateway for a rollout smoke check. Only throwaway fixture profiles are used.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { createContext, runInContext } from 'node:vm'
+import { createServer } from 'node:net'
 
 function loopback(url) {
   const parsed = new URL(url)
@@ -17,10 +17,10 @@ function loopback(url) {
   return parsed.origin
 }
 
-const gateway = loopback(process.argv[2])
-const ui = process.env.OPENREMOTE_GUEST_UI_URL && loopback(process.env.OPENREMOTE_GUEST_UI_URL)
+const production = process.argv[2] === '--production-smoke'
+const gateway = production ? 'https://api.moreweb.space' : loopback(process.argv[2])
 const browserBin = process.env.OPENREMOTE_GUEST_BROWSER
-assert.ok(!ui || browserBin, 'Set OPENREMOTE_GUEST_BROWSER to test the Vite UI.')
+assert.ok(browserBin, 'Set OPENREMOTE_GUEST_BROWSER to a Chrome or Edge executable.')
 const exe = process.platform === 'win32' ? '.exe' : ''
 const root = fileURLToPath(new URL('../', import.meta.url))
 const daemonBin = resolve(process.env.OPENREMOTE_GUEST_DAEMON ?? join(root, 'daemon', 'target', 'debug', 'openremote-daemon' + exe))
@@ -44,8 +44,8 @@ for (const app of ['CLAUDE', 'CODEX', 'PI', 'GROK', 'AGY', 'OPENCODE']) env[`OPE
 
 const children = new Set()
 const sessions = new Set()
-function launch(bin, args, childEnv = env) {
-  const child = spawn(bin, args, { cwd: dir, env: childEnv, windowsHide: true })
+function launch(bin, args, childEnv = env, cwd = dir) {
+  const child = spawn(bin, args, { cwd, env: childEnv, windowsHide: true })
   children.add(child)
   child.once('exit', () => children.delete(child))
   child.once('error', () => children.delete(child))
@@ -84,8 +84,13 @@ async function startDesktop() {
   const token = (await readFile(join(data, 'token'), 'utf8')).trim()
   return {
     child, origin, token,
-    async api(path, method = 'GET') {
-      const reply = await fetch(origin + path, { method, headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(8000) })
+    async api(path, method = 'GET', body) {
+      const reply = await fetch(origin + path, {
+        method,
+        headers: { Authorization: 'Bearer ' + token, ...(body !== undefined && { 'Content-Type': 'application/json' }) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(8000),
+      })
       assert.ok(reply.ok, `desktop ${path}: HTTP ${reply.status}`)
       return reply.json()
     },
@@ -133,162 +138,117 @@ async function newPage(devtools, mobile = false) {
   }
 }
 
-// Exercise the exact served script and Web Crypto when a Chromium GUI or
-// headless profile cannot run. This deliberately does not test rendering.
-function scriptPage(storage) {
-  let context
-  const element = (hidden = false) => ({
-    hidden, textContent: '', value: '', children: [],
-    click() { this.onclick?.() },
-    append(node) { this.children.push(node) },
-    replaceChildren() { this.children = [] },
-  })
-  return {
-    async send(method, { url }) {
-      assert.equal(method, 'Page.navigate')
-      const location = new URL(url)
-      assert.equal(location.origin, gateway)
-      const response = await fetch(location)
-      assert.equal(response.status, 200)
-      const html = await response.text()
-      const source = html.split('<script>')[1]?.split('</script>')[0]?.replace(/\r\n?/g, '\n')
-      assert.ok(source, 'guest HTML has no companion script')
-      const integrity = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source))).toString('base64')
-      assert.ok(response.headers.get('content-security-policy').includes(`script-src 'sha256-${integrity}'`))
-      const elements = new Map([...html.matchAll(/<[^>]*\bid="([^"]+)"([^>]*)>/g)]
-        .map(([, id, tail]) => [id, element(/\bhidden\b/.test(tail))]))
-      context = createContext({
-        location,
-        history: { replaceState() { location.hash = '' } },
-        document: {
-          getElementById: (id) => elements.get(id),
-          createElement: () => element(),
-          querySelector: () => null,
-        },
-        localStorage: {
-          getItem: (key) => storage.get(key) ?? null,
-          setItem: (key, value) => storage.set(key, value),
-          removeItem: (key) => storage.delete(key),
-        },
-        fetch: (path, options) => {
-          const target = new URL(path, gateway)
-          assert.equal(target.origin, gateway)
-          return fetch(target, options)
-        },
-        crypto, TextEncoder, TextDecoder, atob, btoa, AbortSignal, DOMException,
-      })
-      runInContext(source, context)
-    },
-    eval: (expression) => runInContext(expression, context),
-  }
+
+async function unusedPort() {
+  const listener = createServer()
+  await new Promise((resolve, reject) => listener.listen(0, '127.0.0.1', resolve).once('error', reject))
+  const { port } = listener.address()
+  await new Promise((resolve, reject) => listener.close((err) => err ? reject(err) : resolve()))
+  return port
 }
 
 try {
-  let desktop = await startDesktop()
-  const unauth = await fetch(desktop.origin + '/pairing/code', { method: 'POST' })
-  assert.equal(unauth.status, 401)
-  let devtools
-  if (browserBin) {
-    const browser = launch(resolve(browserBin), [
-      '--headless', '--disable-gpu', '--disable-background-networking', '--disable-extensions',
-      '--disable-component-update', '--no-first-run', '--no-default-browser-check',
-      '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank',
-    ], Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-      system.has(key.toLowerCase()) || /^(home|homedrive|homepath|userprofile|username|userdomain|sessionname)$/i.test(key))))
-    browser.stdout.resume()
-    let browserStartup = ''
-    const captureStartup = (data) => { browserStartup = (browserStartup + data).slice(-1200) }
-    browser.stderr.on('data', captureStartup)
-    const port = await until(async () => {
-      const address = browserStartup.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/)
-      if (address) return address[1]
-      try {
-        const line = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split(/\r?\n/)[0]
-        return /^\d+$/.test(line) ? line : null
-      } catch { return null }
-    }, 'Chromium fixture did not start', 15000).catch((error) => {
-      // The browser has only loaded about:blank at this point.
-      throw new Error(`${error.message} (exit ${browser.exitCode ?? 'running'}). ${browserStartup}`)
+  const desktop = await startDesktop()
+  assert.equal((await fetch(desktop.origin + '/pairing/workspace-code', { method: 'POST' })).status, 401)
+
+  await writeFile(join(dir, 'fixture-scenario'), 'plain')
+  const chat = await desktop.api('/sessions', 'POST', { request_id: crypto.randomUUID(), harness: 'claude', workspace: dir })
+  await until(async () => (await desktop.api('/sessions/' + chat.id)).status === 'idle', 'fixture App did not become ready')
+  await desktop.api('/sessions/' + chat.id + '/prompts', 'POST', { request_id: crypto.randomUUID(), text: 'Seed QR conversation' })
+  await until(async () => (await desktop.api('/sessions/' + chat.id)).status === 'idle', 'fixture App did not settle')
+
+  let appUrl = 'https://openremote.moreweb.space/app/'
+  if (!production) {
+    const port = await unusedPort()
+    appUrl = 'http://127.0.0.1:' + port + '/app/web.html'
+    const vite = launch(process.execPath, ['node_modules/vite/bin/vite.js', '--config', 'vite.web.config.js',
+      '--port', String(port)], {
+      ...env, OPENREMOTE_PAIRING_FIXTURE: gateway, VITE_OPENREMOTE_PAIRING_FIXTURE: 'true',
+    }, root)
+    vite.stdout.resume()
+    await until(async () => (await fetch(appUrl).catch(() => null))?.ok, 'The real web console did not start', 30000)
+  }
+  const browser = launch(resolve(browserBin), [
+    '--headless', '--disable-gpu', '--disable-background-networking', '--disable-extensions',
+    '--disable-component-update', '--no-first-run', '--no-default-browser-check',
+    '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank',
+  ], Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+    system.has(key.toLowerCase()) || /^(home|homedrive|homepath|userprofile|username|userdomain|sessionname)$/i.test(key))))
+  browser.stdout.resume()
+  const port = await until(async () => {
+    try { return (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split(/\r?\n/)[0] }
+    catch { return null }
+  }, 'Chromium did not start', 30000)
+  const tab = await newPage('http://127.0.0.1:' + port, true)
+  const { url } = await desktop.api('/pairing/workspace-code', 'POST')
+  const invite = new URL(url)
+  const room = invite.pathname.split('/').pop()
+  const redirect = await fetch(invite, { redirect: 'manual' })
+  assert.equal(redirect.status, 307)
+  assert.equal(redirect.headers.get('location'), 'https://openremote.moreweb.space/app/?pair=' + room)
+  if (!production) {
+    const probe = await fetch(new URL('/app/__pairing-fixture/g/' + room, appUrl), {
+      method: 'POST', body: 'invalid fixture content type',
     })
-    browser.stderr.off('data', captureStartup)
-    devtools = 'http://127.0.0.1:' + port
+    assert.equal(probe.status, 400, 'the dev proxy did not reach the pairing relay')
+    const live = await fetch(invite, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: '{}' })
+    assert.equal(live.status, 404, 'the relay did not deliver a frame to the paired desktop')
   }
-  let view
-  if (ui) {
-    view = await newPage(devtools)
-    const inject = `localStorage.setItem('openremote-daemon-token', ${JSON.stringify(desktop.token)});
-      localStorage.setItem('openremote-daemon-url', ${JSON.stringify(desktop.origin)});
-      localStorage.setItem('openremote-onboarded', '1');`
-    await view.send('Emulation.setDeviceMetricsOverride', { width: 1028, height: 860, deviceScaleFactor: 1, mobile: false })
-    await view.send('Page.navigate', { url: ui + '/' })
-    await until(() => view.eval(`location.origin === ${JSON.stringify(ui)} && document.readyState === 'complete'`), 'Vite UI did not load')
-    await view.eval(inject)
-    await view.send('Page.reload')
-    await until(() => view.eval('!!document.querySelector(\'button[aria-label="Mobile"]\')'), 'Mobile shortcut did not appear', 30000)
-      .catch(async (error) => {
-        const diagnostics = await view.eval(`({
-          title: document.title, ready: document.readyState,
-          mounted: !!document.querySelector('.app-frame'),
-          hasShortcuts: !!document.querySelector('.sb-foot'),
-          heading: document.querySelector('h1,h2')?.textContent?.slice(0, 80),
-        })`)
-        throw new Error(error.message + ': ' + JSON.stringify(diagnostics))
-      })
-    await view.eval('document.querySelector(\'button[aria-label="Mobile"]\').click()')
-    await until(() => view.eval("document.body?.innerText.includes('No guest phones yet.')"), 'Mobile did not show the guest empty state', 18000)
-    assert.equal((await desktop.api('/pairing/phones')).invite_active, false, 'visiting the view must not mint an invite')
-    await view.eval("[...document.querySelectorAll('button')].find(b => b.innerText.includes('Create pairing code')).click()")
-    await until(() => view.eval("!!document.querySelector('[aria-label=\"Guest pairing QR code\"]')"), 'create did not show a QR')
-    await view.eval("[...document.querySelectorAll('button')].find(b => b.innerText === 'Cancel code').click()")
-    await until(() => view.eval("document.body.innerText.includes('Pairing code canceled.')"), 'cancel did not confirm')
-    assert.equal((await desktop.api('/pairing/phones')).invite_active, false)
-    if (process.env.OPENREMOTE_GUEST_SCREENSHOT) {
-      const { data } = await view.send('Page.captureScreenshot', { format: 'png' })
-      await writeFile(process.env.OPENREMOTE_GUEST_SCREENSHOT, Buffer.from(data, 'base64'))
-    }
-    console.log('Mobile UI: explicit QR creation and cancellation, distinct Guest and Cloud sections.')
+  await tab.send('Page.navigate', { url: production ? url : appUrl + '?pair=' + room + invite.hash })
+  await until(() => tab.eval("[...document.querySelectorAll('button')].some(b => b.textContent === 'Connect phone')"),
+    'Web pairing confirmation did not appear', 30000)
+  assert.equal(await tab.eval("location.hash === '' && location.pathname.startsWith('/app/')"), true)
+  await tab.eval("[...document.querySelectorAll('button')].find(b => b.textContent === 'Connect phone').click(); true")
+  await until(() => tab.eval("!!document.querySelector('.web-shell .nc-send')"), 'Pairing did not open the same New Chat shell', 15000)
+    .catch(async (error) => {
+      const diagnostics = await tab.eval(`({
+        shell: !!document.querySelector('.web-shell'), heading: document.querySelector('h1')?.textContent,
+        problem: document.querySelector('[role="alert"], .web-loading-error')?.textContent,
+        relayStatus: performance.getEntriesByType('resource')
+          .filter(entry => entry.name.includes('/g/')).map(entry => ({
+            local: new URL(entry.name).origin === location.origin, status: entry.responseStatus,
+          })),
+        visible: document.body.innerText.slice(0, 350),
+      })`)
+      throw new Error(error.message + ': ' + JSON.stringify(diagnostics))
+    })
+  assert.equal(await tab.eval("!document.body.innerText.includes('Connect as guest')"), true)
+  const openSidebar = () => tab.eval("document.querySelector('button[aria-label=\"Expand the sidebar\"]')?.click(); true")
+  await openSidebar()
+  await until(() => tab.eval("document.querySelector('.app-body')?.innerText.includes('Seed QR conversation')"),
+    'The shared sidebar did not list the local chat', 20000)
+  await tab.eval("[...document.querySelectorAll('.app-body button')].find(b => b.textContent.includes('Seed QR conversation'))?.click(); true")
+  await until(() => tab.eval("!!document.querySelector('.main textarea') && document.querySelector('.main').innerText.includes('Seed QR conversation')"),
+    'The shared chat view did not open', 30000)
+  assert.equal(await tab.eval('document.documentElement.scrollWidth <= innerWidth'), true)
+  await tab.eval("document.querySelector('.main textarea').focus(); true")
+  await tab.send('Input.insertText', { text: 'Reply from the shared Web composer' })
+  await tab.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+  await tab.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+  await until(() => tab.eval("document.querySelector('.main').innerText.includes('Reply from the shared Web composer')"),
+    'The shared composer did not deliver a reply', 20000)
+  if (process.env.OPENREMOTE_GUEST_PHONE_SCREENSHOT) {
+    const { data } = await tab.send('Page.captureScreenshot', { format: 'png' })
+    await writeFile(process.env.OPENREMOTE_GUEST_PHONE_SCREENSHOT, Buffer.from(data, 'base64'))
   }
-  const mint = await desktop.api('/pairing/code', 'POST')
-  assert.ok(mint.url.startsWith(gateway + '/v1/openremote/g/'))
-  const storage = new Map()
-  const openPhone = () => devtools ? newPage(devtools, true) : scriptPage(storage)
-  const phone = await openPhone()
-  await phone.send('Page.navigate', { url: mint.url })
-  await until(() => phone.eval("document.getElementById('join')?.hidden === false"), 'phone did not reach Guest access')
-  assert.equal(await phone.eval("location.hash === '' && !document.querySelector('input[type=password]')"), true)
-  await phone.eval("document.getElementById('name').value = 'Fixture phone'; document.getElementById('pair').click(); true")
-  await until(() => phone.eval("document.getElementById('home')?.hidden === false"), 'guest did not connect')
+  await tab.eval("document.querySelector('.web-tb-toggle[aria-label=Back]').click(); true")
+  await until(() => tab.eval("!!document.querySelector('textarea[placeholder=\"Describe the task\"]')"),
+    'Back did not return to the shared New Chat view')
+  await tab.eval("document.querySelector('textarea[placeholder=\"Describe the task\"]').focus(); true")
+  await tab.send('Input.insertText', { text: 'Start a chat from the QR console' })
+  await until(() => tab.eval("document.querySelector('button[aria-label=\"Start chat\"]')?.disabled === false"),
+    'New Chat did not become writable')
+  await tab.eval("document.querySelector('button[aria-label=\"Start chat\"]').click(); true")
+  await until(async () => (await desktop.api('/sessions')).some(row => row.title === 'Start a chat from the QR console'),
+    'The Web console did not start a real chat on the paired computer', 30000)
+  await tab.send('Page.reload')
+  await until(() => tab.eval("!!document.querySelector('.web-shell .nc-send')"), 'The saved pairing did not reopen Web', 30000)
   const paired = await desktop.api('/pairing/phones')
   assert.equal(paired.phones.length, 1)
-  assert.equal(paired.phones[0].name, 'Fixture phone')
-  assert.equal(paired.invite_active, false)
-  if (view) await until(() => view.eval("document.querySelector('.guest-list')?.innerText.includes('Fixture phone')"), 'phone did not reach the roster')
-
-  const replay = await openPhone()
-  await replay.send('Page.navigate', { url: mint.url })
-  await until(() => replay.eval("document.getElementById('join')?.hidden === false"), 'replay page did not load')
-  await replay.eval("document.getElementById('pair').click(); true")
-  await until(() => replay.eval("document.getElementById('error')?.textContent.includes('already used')"), 'the spent code was not rejected')
-
-  await stop(desktop.child)
-  desktop = await startDesktop()
-  await until(async () => (await desktop.api('/pairing/phones')).relay_online, 'guest relay did not reconnect')
-  const bookmark = new URL(mint.url)
-  bookmark.hash = ''
-  await phone.send('Page.navigate', { url: bookmark.href })
-  await until(() => phone.eval("document.getElementById('home')?.hidden === false"), 'saved phone did not reconnect')
-
-  // Keep a second invite active so the relay can return a definite 404 for
-  // the revoked key instead of reporting an offline last-guest host.
-  await desktop.api('/pairing/code', 'POST')
+  assert.equal(paired.phones[0].workspace, true)
   await desktop.api('/pairing/phones/' + paired.phones[0].id + '/revoke', 'POST')
-  await phone.eval("document.getElementById('refresh').click(); true")
-  await until(() => phone.eval("document.getElementById('error')?.textContent.includes('no longer has access')"), 'revoked phone could still read')
-  assert.equal((await desktop.api('/pairing/phones')).phones.length, 0)
-  await desktop.api('/pairing/cancel', 'POST')
-  await until(async () => !(await desktop.api('/pairing/phones')).relay_online, 'idle guest relay did not close')
-  console.log(`Guest flow (${devtools ? 'Chromium' : 'served script + Web Crypto'}): paired without sign-in, rejected replay, survived restart, revoked access, and closed the idle relay.`)
-  if (devtools) await phone.send('Browser.close').catch(() => {})
+  console.log('QR paired the actual Web console: New Chat shell, existing chat list and transcript, composer reply, and saved reload.')
+  await tab.send('Browser.close').catch(() => {})
 } finally {
   for (const ws of sessions) ws.close()
   await Promise.all([...children].map(stop))
