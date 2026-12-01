@@ -1431,12 +1431,22 @@ mod tests {
         let mut blackhole = ws.into_inner();
         tokio::time::pause();
         for _ in 0..2 {
-            tokio::time::advance(Duration::from_secs(25)).await;
+            tokio::time::advance(RELAY_PING_INTERVAL + Duration::from_millis(1)).await;
             let mut ping = [0; 6];
-            tokio::time::timeout(Duration::from_secs(1), blackhole.read_exact(&mut ping))
-                .await
-                .expect("the periodic ping was sent")
-                .unwrap();
+            // Socket readiness uses wall-clock time. Don't let a paused Tokio
+            // timer auto-advance while the OS is still delivering the ping.
+            let read = blackhole.read_exact(&mut ping);
+            tokio::pin!(read);
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            loop {
+                tokio::select! {
+                    biased;
+                    result = &mut read => { result.unwrap(); break; }
+                    () = tokio::task::yield_now() => {
+                        assert!(std::time::Instant::now() < deadline, "the periodic ping was sent");
+                    }
+                }
+            }
             assert_eq!(ping[0], 0x89);
         }
         tokio::time::advance(Duration::from_secs(11)).await;
