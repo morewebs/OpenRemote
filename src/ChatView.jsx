@@ -41,6 +41,7 @@ import { EffortSlider, EffortLabel, effortLabel } from './NewChat.jsx'
 import { composerPickerTrigger } from './picker-anchor.js'
 import { EndpointManagerModal } from './EndpointManager.jsx'
 import { hasTauri, isMobile } from './platform.js'
+import { usePhoneLayout } from './phone-layout.js'
 import { findDevServers } from './devservers.js'
 import { isBrowsing, requestBrowser } from './browser-placement.js'
 import { usePrivacyMode } from './privacy.js'
@@ -590,7 +591,8 @@ const LIVE_SETTINGS = {
 
 export default function ChatView({ chat, onBack, focused = true, web = false, onOpenPlugins = null, composerScope = null, compact = false, onChooseApp = null, onRename = null }) {
   const privacy = usePrivacyMode()
-  const compactControls = compact || isMobile
+  const phone = usePhoneLayout()
+  const compactControls = compact || phone
   const {
     capabilities,
     capabilitiesFor,
@@ -1571,12 +1573,12 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
               if (menus.onKeyDown(e)) return
               // A phone's keyboard Enter is a new line; the send button sends.
               // Ctrl/Cmd+Enter is Steer's (the keyboard catalog's).
-              if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !isMobile) {
+              if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !phone) {
                 e.preventDefault()
                 send()
               }
               // Up on an empty composer brings the last queued message back.
-              if (e.key === 'ArrowUp' && !text && queue.length > 0 && !isMobile) {
+              if (e.key === 'ArrowUp' && !text && queue.length > 0 && !phone) {
                 e.preventDefault()
                 pullBack(queue[queue.length - 1])
               }

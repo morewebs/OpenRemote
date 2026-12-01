@@ -42,6 +42,7 @@ import { activeSessions } from './archive.js'
 import { deviceName, machinePickerItems, sessionsForMode, signedIn } from './cloud.js'
 import { usePhoneProjects } from './use-phone-projects.js'
 import { hasTauri, isMobile } from './platform.js'
+import { usePhoneLayout } from './phone-layout.js'
 import { CHAT_DRAG_TYPE, acceptsChatDrop, chatDragPayload } from './split.js'
 import { setSidebarDraggedChat } from './workspace-layout.js'
 import { useMoveChat } from './useMoveChat.jsx'
@@ -165,6 +166,7 @@ export default function Sidebar({
   renamedTitles = NO_TITLES,
 }) {
   const { connection, sessions, chats, cloud, devices, devicesAnswered, thisDevice, projects: localProjects, projectsAnswered: localProjectsAnswered, sessionsAnswered, capabilities, removeProject, archived, setChatArchived, deleteChat, api, reconnecting } = useConsole()
+  const phone = usePhoneLayout()
   const phoneCloud = isMobile && !web && mode === 'cloud'
   const phoneMachines = useMemo(() => {
     if (!phoneCloud || !signedIn(cloud)) return NO_MACHINES
@@ -1318,7 +1320,7 @@ export default function Sidebar({
       // A chat is a thing you can drag into a pane: the middle opens it
       // there, an edge band splits. Right-click and the palette still do
       // the same job for anyone who never drags.
-      draggable={!isMobile}
+      draggable={!phone}
       onDragStart={(e) => {
         // Both types: the private one is what the panes look for (a text
         // selection carries text/plain too), the prefixed one is what a
@@ -1385,7 +1387,7 @@ export default function Sidebar({
         }}
         onClick={() => onSelect(row.id)}
       >
-        {row.harness && <HarnessMark harness={row.harness} size={isMobile ? 20 : 15} />}
+        {row.harness && <HarnessMark harness={row.harness} size={phone ? 20 : 15} />}
         <div className="chat-titles">
           <div className="chat-title-line">
             <span className="chat-title pv" onDoubleClick={renameOnDoubleClick(row.id)}>{row.title}</span>
@@ -1440,7 +1442,7 @@ export default function Sidebar({
           <CaretDown size={10} className={`chat-fold-caret${open ? '' : ' closed'}`} />
         </button>
       )}
-      {!isMobile && (
+      {!phone && (
         <button
           type="button"
           className="chat-quick-pin"
@@ -1455,7 +1457,7 @@ export default function Sidebar({
       <button
         type="button"
         className="chat-more"
-        title={isMobile ? 'Chat actions' : 'Chat actions (Shift+F10)'}
+        title={phone ? 'Chat actions' : 'Chat actions (Shift+F10)'}
         aria-label={`Actions for ${row.title}`}
         aria-haspopup="menu"
         aria-expanded={menu?.chatId === row.id}
@@ -1485,7 +1487,7 @@ export default function Sidebar({
     </div>
   )
   if (teamsActive) return (
-    <aside className={`sidebar${open ? '' : ' collapsed'}`} inert={isMobile && !open}>
+    <aside className={`sidebar${open ? '' : ' collapsed'}`} inert={phone && !open}>
       <div className="sb-actions">{modeSwitch}
         <button type="button" className="side-tile on" aria-current="page" onClick={() => onMode('teams')}><UsersThree size={18} aria-hidden="true" />OpenRemote Teams</button>
         <button type="button" className="side-tile" onClick={() => onSelect('account')}>Account</button>
@@ -1493,7 +1495,7 @@ export default function Sidebar({
     </aside>
   )
   return (
-    <aside className={`sidebar${open ? '' : ' collapsed'}`} inert={isMobile && !open}>
+    <aside className={`sidebar${open ? '' : ' collapsed'}`} inert={phone && !open}>
       <div className="sb-actions">
         {modeSwitch}
         {cloudNoticeSlot && <div className="cn-sidebar-slot" ref={cloudNoticeSlot} />}
@@ -1726,7 +1728,7 @@ export default function Sidebar({
           const nameSuffix = duplicated ? project.folders?.[0] : null
           const isArmed = !phoneCloud && rowIsArmed(armed, project.id)
           const isPinned = projectPreferences.pins.includes(project.id)
-          const canDragProject = !isMobile && !isArmed && !searching && orderedProjects.some(other =>
+          const canDragProject = !phone && !isArmed && !searching && orderedProjects.some(other =>
             other.id !== project.id && projectPreferences.pins.includes(other.id) === isPinned)
           // What the head says beside the name, or null when it has nothing to
           // add: the count answers a collapsed head, the waiting count is the
@@ -1954,7 +1956,7 @@ export default function Sidebar({
         // shows.
         <PickerMenu
           label="Move to project"
-          portal={isMobile}
+          portal={phone}
           items={moveTargets(movingPlace)}
           note={movingPlace.note}
           selectedId={currentProject(moving.row, movingPlace)}

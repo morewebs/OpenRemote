@@ -43,3 +43,15 @@ test('the reused views know they are on the web', () => {
   assert.match(compose, /machinesOnly = false/)
   assert.match(compose, /defaultTarget = null/)
 })
+
+test('narrow browsers reuse the native phone layout without becoming a native app', () => {
+  const shell = read('WebShell.jsx')
+  assert.match(shell, /useMobileDrawer\(phone, sidebarOpen, setSidebarOpen\)/)
+  assert.match(shell, /<PhoneLayoutContext\.Provider value=\{phone\}>/)
+  assert.match(shell, /className="app-sheet"/)
+  assert.match(shell, /inert=\{phone && sidebarOpen\}/)
+  assert.match(read('../NewChat.jsx'), /phone \? ' is-phone'/)
+  assert.match(read('../ChatView.jsx'), /const compactControls = compact \|\| phone/)
+  assert.match(read('../phone-layout.js'), /return isMobile \|\| narrowWeb/)
+  assert.doesNotMatch(read('../platform.js'), /matchMedia/)
+})

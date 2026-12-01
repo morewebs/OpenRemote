@@ -18,7 +18,8 @@ function loopback(url) {
 }
 
 const production = process.argv[2] === '--production-smoke'
-const gateway = production ? 'https://api.moreweb.space' : loopback(process.argv[2])
+const liveRelay = production || process.argv[2] === '--preview-live-relay'
+const gateway = liveRelay ? 'https://api.moreweb.space' : loopback(process.argv[2])
 const browserBin = process.env.OPENREMOTE_GUEST_BROWSER
 assert.ok(browserBin, 'Set OPENREMOTE_GUEST_BROWSER to a Chrome or Edge executable.')
 const exe = process.platform === 'win32' ? '.exe' : ''
@@ -213,20 +214,73 @@ try {
       throw new Error(error.message + ': ' + JSON.stringify(diagnostics))
     })
   assert.equal(await tab.eval("!document.body.innerText.includes('Connect as guest')"), true)
-  const openSidebar = () => tab.eval("document.querySelector('button[aria-label=\"Expand the sidebar\"]')?.click(); true")
+  const click = async (selector) => {
+    const point = await tab.eval(`(() => {
+      const button = document.querySelector(${JSON.stringify(selector)})
+      if (!button || button.disabled) return null
+      const rect = button.getBoundingClientRect()
+      const x = (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2
+      const y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2
+      return button.contains(document.elementFromPoint(x, y)) ? {x, y} : null
+    })()`)
+    if (!point) return false
+    await tab.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+    await tab.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    return true
+  }
+  assert.equal(await tab.eval(`(() => {
+    const header = document.querySelector('.web-titlebar--phone')
+    return !!document.querySelector('.newchat.is-phone') &&
+      !!header && [...header.querySelectorAll('button')].every(button => button.offsetWidth >= 44)
+  })()`), true, 'phone should use the native-style composer and touch bar')
+  await until(() => click('button[aria-label="Chat options"]'), 'Phone composer options could not be tapped')
+  assert.equal(await tab.eval("document.querySelector('.newchat').hasAttribute('data-options-open')"), true)
+  await click('button[aria-label="Chat options"]')
+  const openSidebar = () => click('button[aria-label="Expand the sidebar"]')
   await openSidebar()
-  await until(() => tab.eval("document.querySelector('.app-body')?.innerText.includes('Seed QR conversation')"),
+  await until(() => tab.eval("document.querySelector('.drawer-open .sidebar')?.innerText.includes('Seed QR conversation')"),
     'The shared sidebar did not list the local chat', 20000)
-  await tab.eval("[...document.querySelectorAll('.app-body button')].find(b => b.textContent.includes('Seed QR conversation'))?.click(); true")
+  assert.equal(await tab.eval("document.querySelector('.app-body').inert"), true)
+  await until(() => click('button[aria-label="Close chat sidebar"]'), 'The shifted page could not close the drawer')
+  assert.equal(await tab.eval("!!document.querySelector('.drawer-open')"), false)
+  await until(() => tab.eval("Math.abs(document.querySelector('.app-sheet').getBoundingClientRect().left) < 1"),
+    'The closed drawer did not return the page to its resting position')
+  assert.equal(await openSidebar(), true, 'The resting sidebar control must be tappable')
+  await until(() => tab.eval("!!document.querySelector('.drawer-open')"), 'Chat sidebar did not reopen on touch')
+  const row = `.sidebar button[data-chat-row="${chat.id}"]`
+  await until(() => tab.eval(`!!document.querySelector(${JSON.stringify(row)})`), 'The chat row is missing')
+  await tab.eval(`document.querySelector(${JSON.stringify(row)}).scrollIntoView({block:'center'}); true`)
+  await until(() => click(row), 'The first touch on the chat row did not reach the drawer', 4000).catch(async (error) => {
+    const geometry = await tab.eval(`(() => {
+      const node = document.querySelector(${JSON.stringify(row)})
+      const rect = node.getBoundingClientRect()
+      const x = (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2
+      const y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2
+      return { rect: rect.toJSON(), top: document.elementFromPoint(x, y)?.className,
+        sidebar: getComputedStyle(node.closest('.sidebar')).visibility,
+        frame: document.querySelector('.app-frame').className }
+    })()`)
+    throw new Error(error.message + ': ' + JSON.stringify(geometry))
+  })
   await until(() => tab.eval("!!document.querySelector('.main textarea') && document.querySelector('.main').innerText.includes('Seed QR conversation')"),
     'The shared chat view did not open', 30000)
+  await until(() => tab.eval("Math.abs(document.querySelector('.app-sheet').getBoundingClientRect().left) < 1"),
+    'The conversation did not settle after the drawer closed')
   assert.equal(await tab.eval('document.documentElement.scrollWidth <= innerWidth'), true)
+  assert.equal(await tab.eval("!document.querySelector('.drawer-open') && !!document.querySelector('.cv-foot.is-compact-composer')"), true)
   await tab.eval("document.querySelector('.main textarea').focus(); true")
   await tab.send('Input.insertText', { text: 'Reply from the shared Web composer' })
-  await tab.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
-  await tab.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+  await until(() => click('button[aria-label="Send message"]'), 'The reply button could not be tapped')
   await until(() => tab.eval("document.querySelector('.main').innerText.includes('Reply from the shared Web composer')"),
-    'The shared composer did not deliver a reply', 20000)
+    'The shared composer did not deliver a reply', 12000).catch(async (error) => {
+      const details = await tab.eval(`({
+        draft: document.querySelector('.main textarea')?.value,
+        error: document.querySelector('.cv-error-line')?.textContent,
+        send: document.querySelector('.main .nc-send')?.getAttribute('aria-label'),
+        shell: document.querySelector('.app-frame')?.className,
+      })`)
+      throw new Error(error.message + ': ' + JSON.stringify(details))
+    })
   if (process.env.OPENREMOTE_GUEST_PHONE_SCREENSHOT) {
     const { data } = await tab.send('Page.captureScreenshot', { format: 'png' })
     await writeFile(process.env.OPENREMOTE_GUEST_PHONE_SCREENSHOT, Buffer.from(data, 'base64'))
@@ -243,11 +297,17 @@ try {
     'The Web console did not start a real chat on the paired computer', 30000)
   await tab.send('Page.reload')
   await until(() => tab.eval("!!document.querySelector('.web-shell .nc-send')"), 'The saved pairing did not reopen Web', 30000)
+  await tab.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 680, deviceScaleFactor: 1, mobile: true })
+  await until(() => tab.eval("innerWidth === 320 && document.documentElement.scrollWidth === 320 && !!document.querySelector('.newchat.is-phone')"),
+    'The Web workspace overflowed at 320px')
+  await tab.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 840, deviceScaleFactor: 1, mobile: false })
+  await until(() => tab.eval("!!document.querySelector('.app-body .sidebar') && !document.querySelector('.web-titlebar--phone, .newchat.is-phone')"),
+    'Desktop layout did not return after widening the browser')
   const paired = await desktop.api('/pairing/phones')
   assert.equal(paired.phones.length, 1)
   assert.equal(paired.phones[0].workspace, true)
   await desktop.api('/pairing/phones/' + paired.phones[0].id + '/revoke', 'POST')
-  console.log('QR paired the actual Web console: New Chat shell, existing chat list and transcript, composer reply, and saved reload.')
+  console.log('QR Web passed: touch drawer and composer, real send and New Chat, saved reload, 320px layout, and desktop resize.')
   await tab.send('Browser.close').catch(() => {})
 } finally {
   for (const ws of sessions) ws.close()

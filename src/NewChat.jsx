@@ -53,7 +53,7 @@ import { useComposerDraft } from './useComposerDraft.js'
 import ComposerOptions from './ComposerOptions.jsx'
 import { recoverDraft } from './composer-recovery.js'
 import { chatMade, tellDaemon } from './browser-share.js'
-import { isMobile } from './platform.js'
+import { usePhoneLayout } from './phone-layout.js'
 import { moveAttachments, removeAttachment, setFocusedComposer } from './attachments.js'
 import { AttachmentChips, useAttachInput, useAttachments } from './ComposerAttachments.jsx'
 import { outgoing, outgoingOrThrow, takesNoPictures, takesPictures } from './composer-attachments.js'
@@ -120,6 +120,7 @@ export function EffortSlider({
   onFast,
   onClose = null,
 }) {
+  const phone = usePhoneLayout()
   const index = Math.max(0, tiers.indexOf(value ?? tiers[0]))
   const last = Math.max(1, tiers.length - 1)
   const snapped = tiers.length < 2 ? 0 : (index / last) * 100
@@ -217,7 +218,7 @@ export function EffortSlider({
   }
   const panel = (
     <div
-      className={`nc-effort${isMobile ? ' is-phone' : ''}${fast ? ' is-fast' : ''}${leaving ? ' is-out' : ''}${place === 'above' ? ' is-above' : ''}`}
+      className={`nc-effort${phone ? ' is-phone' : ''}${fast ? ' is-fast' : ''}${leaving ? ' is-out' : ''}${place === 'above' ? ' is-above' : ''}`}
       ref={panelRef}
       // A labelled group, not a dialog: this panel is not modal and traps
       // nothing. It hangs off the chip that opened it and the composer behind
@@ -310,6 +311,7 @@ export default function NewChat({
   composerScope = null,
   compact = false,
 }) {
+  const phone = usePhoneLayout()
   const composerKey = scopedComposerKey('new', composerScope)
   const privacy = usePrivacyMode()
   const {
@@ -334,11 +336,11 @@ export default function NewChat({
   const cloudMode = mode === 'cloud'
   // A phone runs no chats: its list is the machines alone.
   const machineOptions = cloudMode
-    ? machinePickerItems(devices, thisDevice, { phone: isMobile || machinesOnly })
+    ? machinePickerItems(devices, thisDevice, { phone: phone || machinesOnly })
     : []
   const targetItem = machineOptions.find((m) => m.id === target) ?? null
   const targetOffline = Boolean(target && targetItem && !targetItem.online)
-  const needsMachine = cloudMode && (isMobile || machinesOnly)
+  const needsMachine = cloudMode && (phone || machinesOnly)
   const missingMachine = cloudMode && !targetItem && (needsMachine || Boolean(target))
   const machineStatus = targetOffline ? 'offline'
     : connection.state !== 'connected' || missingMachine ? 'waiting' : 'online'
@@ -370,7 +372,7 @@ export default function NewChat({
   const presetArmWatch = useArmedRow(armedPreset, setArmedPreset)
   const [text, setText, captureDraft] = useComposerDraft(composerKey)
   const [optionsOpen, setOptionsOpen] = useState(false)
-  useBack(isMobile && optionsOpen, () => setOptionsOpen(false))
+  useBack(phone && optionsOpen, () => setOptionsOpen(false))
   // A new chat opens on the next sentence. While the box stays empty the
   // line keeps moving, so a page left sitting does not freeze on one greeting.
   const [greetingIndex, setGreetingIndex] = useState(() => greetingForNewChat())
@@ -551,7 +553,7 @@ export default function NewChat({
     // A project is tied to its computer, even when the computer drops out
     // of the directory. Only an explicit machine change may drop that pick.
     if (target && projectId) return
-    if (isMobile && cloudMode && !machineOptions.some((m) => m.id === target) && firstMachine) {
+    if (phone && cloudMode && !machineOptions.some((m) => m.id === target) && firstMachine) {
       setTarget(firstMachine)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -578,7 +580,7 @@ export default function NewChat({
       }
       if (cancelled) return
       if (caps) setTargetInventory({ deviceId: target, capabilities: caps })
-      else if (isMobile) {
+      else if (phone) {
         setTargetInventory(current => current?.deviceId === target && current.failed
           ? current
           : { deviceId: target, failed: true })
@@ -599,7 +601,7 @@ export default function NewChat({
   // Every harness the daemon reports, installed or not: a preset or a saved
   // default still names its harness, and a plugin's harness has a name that
   // only the daemon knows.
-  const harnessList = (target ? targetCaps : isMobile ? null : capabilities)?.harnesses ?? null
+  const harnessList = (target ? targetCaps : phone ? null : capabilities)?.harnesses ?? null
   useEffect(() => {
     const waiting = pendingWorkspace.current
     if (!waiting || target !== waiting.target) return
@@ -609,7 +611,7 @@ export default function NewChat({
   // Only what the machine reports installed - no dead UI.
   const available = (harnessList ?? []).filter(pickable)
   const currentHarness = available.find((h) => h.id === harness) ?? available[0] ?? null
-  const mobileStatus = isMobile ? mobileHomeState({
+  const mobileStatus = phone ? mobileHomeState({
     machine: targetItem,
     apps: targetCaps?.harnesses ?? null,
     appsFailed: targetInventory?.deviceId === target && targetInventory?.failed,
@@ -622,7 +624,7 @@ export default function NewChat({
   const usesCustomEndpoint = currentHarness?.custom_endpoint_supported
     && (endpointId || endpoints.some((endpoint) => endpoint.is_default))
   const providerAccounts = Boolean(
-    !web && !isMobile && !usesCustomEndpoint
+    !web && !phone && !usesCustomEndpoint
       && currentHarness?.app_accounts_supported && connection.state === 'connected' && !targetOffline,
   )
   const accountState = useAppAccounts(apiFor, target, providerAccounts ? currentHarness.id : null)
@@ -1229,7 +1231,7 @@ export default function NewChat({
   const boxRef = useRef(null)
   const inputRef = useRef(null)
   useEffect(() => {
-    if (!isMobile || !inputRef.current) return
+    if (!phone || !inputRef.current) return
     const field = inputRef.current
     const fit = () => {
       field.style.height = 'auto'
@@ -1527,7 +1529,7 @@ export default function NewChat({
 
   const presetsRow = (
     <div className="nc-presets" role="group" aria-label="Saved setups">
-        {isMobile && savePreset}
+        {phone && savePreset}
         {presets.map((preset) => {
           const armed = rowIsArmed(armedPreset, preset.id)
           return (
@@ -1579,7 +1581,7 @@ export default function NewChat({
             </span>
           )
         })}
-        {!isMobile && savePreset}
+        {!phone && savePreset}
 
       </div>
   )
@@ -1598,7 +1600,7 @@ export default function NewChat({
           title={hintPermission('What the app may do without asking')}
         >
           <span className="nc-mobile-field-label">Permission</span>
-          <span className="nc-control-label">{permissionWords.find((w) => (w.w ?? w) === chosenPermission)?.l ?? chosenPermission ?? (isMobile && optionsOpen ? 'App default' : 'Permission')}</span>
+          <span className="nc-control-label">{permissionWords.find((w) => (w.w ?? w) === chosenPermission)?.l ?? chosenPermission ?? (phone && optionsOpen ? 'App default' : 'Permission')}</span>
         </button>
       )}
       {(picker?.kind === 'permission' || permissionLeaving) && (
@@ -1606,7 +1608,7 @@ export default function NewChat({
           label="Permission"
           portal
           align="right"
-          place={isMobile ? 'above' : 'below'}
+          place={phone ? 'above' : 'below'}
           hideSearch
           leaving={permissionLeaving}
           items={permissionWords.map((word) => ({ id: word.w ?? word, name: word.l ?? word.w ?? word }))}
@@ -1639,14 +1641,14 @@ export default function NewChat({
         aria-haspopup="listbox"
         aria-expanded={picker?.kind === 'harness'}
         data-picker="harness"
-        disabled={isMobile && !available.length}
+        disabled={phone && !available.length}
         title={hintHarness('App')}
       >
         <span className="nc-mobile-field-label">App</span>
         <span className="nc-provider" key={currentHarness?.id ?? 'none'}>
           <HarnessMark harness={currentHarness?.id} size={16} />
           <span className="nc-provider-name">
-            {currentHarness?.name ?? (isMobile ? mobileStatus?.kind === 'loading' ? 'Loading Apps…' : 'Apps unavailable' : 'No app installed')}
+            {currentHarness?.name ?? (phone ? mobileStatus?.kind === 'loading' ? 'Loading Apps…' : 'Apps unavailable' : 'No app installed')}
           </span>
         </span>
       </button>
@@ -1654,7 +1656,7 @@ export default function NewChat({
         <PickerMenu
           label="App"
           portal
-          place={isMobile ? 'above' : 'below'}
+          place={phone ? 'above' : 'below'}
           searchPlaceholder="Search apps"
           leaving={harnessLeaving}
           items={available.map((h) => ({ id: h.id, name: h.name }))}
@@ -1672,7 +1674,7 @@ export default function NewChat({
           onClose={() => leaveHarness('close')}
           opener={picker?.opener}
           footer={
-            web || isMobile ? null : <button
+            web || phone ? null : <button
               type="button"
               onClick={() => leaveHarness('manage')}
             >
@@ -1727,11 +1729,11 @@ export default function NewChat({
     )
 
   return (
-    <div className={`newchat${isMobile ? ' is-phone' : ''}`} data-options-open={optionsOpen || undefined} data-home-state={mobileStatus?.kind}>
+    <div className={`newchat${phone ? ' is-phone' : ''}`} data-options-open={optionsOpen || undefined} data-home-state={mobileStatus?.kind}>
       {/* The top of the page, not the composer: the saved setups sit on the left
           and the floating bar on the right, so the row above the greeting has room
           instead of squeezing into the box with the pickers. */}
-      {!isMobile && <div className="nc-page-head">
+      {!phone && <div className="nc-page-head">
         {presetsRow}
         {topRight}
       </div>}
@@ -1780,7 +1782,7 @@ export default function NewChat({
           under the box is the one control that starts this, and a second
           "Install" that opened something else would be the dead control
           the console does not ship. */}
-      {!isMobile && connection.state === 'connected' && !available.length && (
+      {!phone && connection.state === 'connected' && !available.length && (
         <p className="nc-first-run" key="no-agent">
           No App is installed on this computer yet, so a chat has nowhere to run. Install one from
           the App picker under the box.
@@ -1817,7 +1819,7 @@ export default function NewChat({
             // The / and @ menus take their keys first.
             if (menus.onKeyDown(e)) return
             // A phone's keyboard Enter is a new line; the send button sends.
-            if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !isMobile) {
+            if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !phone) {
               e.preventDefault()
               start()
             }
@@ -1825,8 +1827,8 @@ export default function NewChat({
           ref={inputRef}
           placeholder="Describe the task"
           aria-label="Describe the task"
-          rows={isMobile ? 1 : undefined}
-          autoFocus={!isMobile && focused}
+          rows={phone ? 1 : undefined}
+          autoFocus={!phone && focused}
           spellCheck={false}
         />
         {/* Said above the send control, where the person is looking when the
@@ -1874,7 +1876,7 @@ export default function NewChat({
                   <PickerMenu
                     label="Model"
                     portal
-                    place={isMobile || compact ? 'above' : 'below'}
+                    place={phone || compact ? 'above' : 'below'}
                     searchPlaceholder="Search models"
                     wide
                     leaving={modelLeaving}
@@ -1929,7 +1931,7 @@ export default function NewChat({
                   title={hintEffort("The app's own effort tier")}
                 >
                   <span className="nc-mobile-field-label">Effort</span>
-                  <EffortLabel text={isMobile && optionsOpen && !chosenEffort ? 'App default' : effortLabel(chosenEffort)} />
+                  <EffortLabel text={phone && optionsOpen && !chosenEffort ? 'App default' : effortLabel(chosenEffort)} />
                 </button>
                 {(picker?.kind === 'effort' || effortLeaving) && (
                   <EffortSlider
@@ -1959,14 +1961,14 @@ export default function NewChat({
                     title="Which model server this chat runs through"
                   >
                     <span className="nc-mobile-field-label">Provider</span>
-                    <span className="nc-control-label">{isMobile && optionsOpen ? endpointWord : `via ${endpointWord}`}</span>
+                    <span className="nc-control-label">{phone && optionsOpen ? endpointWord : `via ${endpointWord}`}</span>
                   </button>
                 )}
                 {picker?.kind === 'endpoint' && (
                   <PickerMenu
                     label="Endpoint"
                     portal
-                    place={isMobile ? 'above' : 'below'}
+                    place={phone ? 'above' : 'below'}
                     searchPlaceholder="Search endpoints"
                     items={[
                       {
@@ -2007,9 +2009,9 @@ export default function NewChat({
               </>
             )}
             {harnessPicker}
-            {isMobile && permissionPicker}
+            {phone && permissionPicker}
           </div>
-          {isMobile && (
+          {phone && (
             <button
               type="button"
               className="nc-mobile-options"
@@ -2029,7 +2031,7 @@ export default function NewChat({
               <SlidersHorizontal size={20} />
             </button>
           )}
-          {isMobile && optionsOpen && <div className="nc-mobile-presets">{presetsRow}</div>}
+          {phone && optionsOpen && <div className="nc-mobile-presets">{presetsRow}</div>}
           {compact && <ComposerOptions items={[
             { label: `App: ${currentHarness?.name ?? 'Choose App'}`, onSelect: togglePicker('harness') },
             ...(effortTiers.length ? [{ label: `Effort: ${chosenEffort ? effortLabel(chosenEffort) : 'App default'}`, onSelect: toggleEffort }] : []),
@@ -2050,8 +2052,8 @@ export default function NewChat({
             />
             {/* What the agent may do without asking sits by the send button:
                 the last thing to check before a message goes. */}
-            {!isMobile && permissionPicker}
-            <button className="nc-send" onClick={start} disabled={!canSend} aria-label="Start chat" title={sendWhy ?? (isMobile ? 'Start chat' : 'Start chat (Enter)')}>
+            {!phone && permissionPicker}
+            <button className="nc-send" onClick={start} disabled={!canSend} aria-label="Start chat" title={sendWhy ?? (phone ? 'Start chat' : 'Start chat (Enter)')}>
               <ArrowUp size={16} weight="bold" />
             </button>
           </div>
@@ -2175,7 +2177,7 @@ export default function NewChat({
                 <PickerMenu
                   label="Run on"
                   portal
-                  place={isMobile ? 'above' : 'below'}
+                  place={phone ? 'above' : 'below'}
                   searchPlaceholder="Search machines"
                   items={machineOptions.map((m) => ({ ...m, id: m.id ?? 'here', veiled: !m.here }))}
                   groups={null}
@@ -2202,7 +2204,7 @@ export default function NewChat({
           )}
         </div>
         {addProjectError && <p className="nc-error">{addProjectError}</p>}
-        {!isMobile && targetOffline && <p className="nc-error"><span className="pv">{targetItem.name}</span> is offline.</p>}
+        {!phone && targetOffline && <p className="nc-error"><span className="pv">{targetItem.name}</span> is offline.</p>}
         {picking && createPortal(
           <FolderPickerModal
             api={apiFor(target)}

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ClockCounterClockwise, MagnifyingGlass, X, ArrowLeft } from '@phosphor-icons/react'
-import { isMobile } from './platform.js'
+import { usePhoneLayout } from './phone-layout.js'
 import { useBack } from './use-back.js'
 import { fitPicker, fitTriggerPicker, isRealPoint, resolvePickerSpot } from './picker-anchor.js'
 import { filterPickerItems } from './picker-filter.js'
@@ -42,6 +42,7 @@ export default function PickerMenu({
   presentation = 'picker',
   onBack = null,
 }) {
+  const phone = usePhoneLayout()
   const actions = presentation === 'actions'
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState(0)
@@ -71,12 +72,12 @@ export default function PickerMenu({
   const filtered = filterPickerItems(items, query)
 
   useBack(true, onClose)
-  useDialog(panelRef, onClose, { open: actions && isMobile, esc: false })
+  useDialog(panelRef, onClose, { open: actions && phone, esc: false })
 
   useEffect(() => {
     // On a phone the keyboard would cover the list it's searching; the
     // search field is a tap away.
-    if (!hideSearch && !isMobile) searchRef.current?.focus()
+    if (!hideSearch && !phone) searchRef.current?.focus()
     else ref.current?.focus()
     // The trigger is what held focus when this menu opened (see the comment above):
     // without this, closing the menu left focus on the document body, so a person who
@@ -120,7 +121,7 @@ export default function PickerMenu({
       }
       const heightLimit = Math.max(0, Math.min(actions ? 620 : 380, viewport.height - 16))
       el.style.maxHeight = `${heightLimit}px`
-      if (actions && isMobile) {
+      if (actions && phone) {
         el.style.left = '0px'
         el.style.top = `${viewport.offsetTop + viewport.height - el.getBoundingClientRect().height}px`
         return
@@ -232,14 +233,14 @@ export default function PickerMenu({
   const menu = (
     <div
       ref={panelRef}
-      className={`nc-menu${isMobile ? ' is-phone' : ''}${wide ? ' nc-menu--wide' : ''}${leaving ? ' is-out' : ''}${side === 'above' ? ' is-above' : ''}${actions ? ' ca-add-menu' : ''}${className ? ` ${className}` : ''}`}
-      role={actions ? (isMobile ? 'dialog' : 'menu') : 'listbox'}
-      aria-modal={actions && isMobile ? true : undefined}
+      className={`nc-menu${phone ? ' is-phone' : ''}${wide ? ' nc-menu--wide' : ''}${leaving ? ' is-out' : ''}${side === 'above' ? ' is-above' : ''}${actions ? ' ca-add-menu' : ''}${className ? ` ${className}` : ''}`}
+      role={actions ? (phone ? 'dialog' : 'menu') : 'listbox'}
+      aria-modal={actions && phone ? true : undefined}
       tabIndex={-1}
       aria-label={label}
       onKeyDown={onKeyDown}
     >
-      {actions && (isMobile || onBack) && <div className="ca-add-heading">
+      {actions && (phone || onBack) && <div className="ca-add-heading">
         {onBack ? <button type="button" onClick={onBack} aria-label="Back to Add to chat"><ArrowLeft size={20} /></button> : <span className="ca-add-heading-space" />}
         <span>{label}</span>
         <button type="button" onClick={onClose} aria-label="Close Add to chat"><X size={20} /></button>
@@ -259,7 +260,7 @@ export default function PickerMenu({
         />
       </label>}
       {note && <p className="nc-note">{note}</p>}
-      <div className="nc-items" role={actions && isMobile ? 'menu' : undefined} aria-label={actions && isMobile ? label : undefined}>
+      <div className="nc-items" role={actions && phone ? 'menu' : undefined} aria-label={actions && phone ? label : undefined}>
         {grouped.map((group) => (
           <div key={group.label ?? 'all'} className={`nc-group${actions && group.items.every(i => i.tile) ? ' ca-add-tiles' : ''}`}>
             {group.label && !actions && (
@@ -309,7 +310,7 @@ export default function PickerMenu({
   )
   // The phone sheet moves over its sidebar. Its popups must escape that
   // stacking context; desktop menus stay inside their dialog's focus scope.
-  const content = actions && isMobile ? <><div className="ca-add-backdrop" onMouseDown={onClose} aria-hidden="true" />{menu}</> : menu
+  const content = actions && phone ? <><div className="ca-add-backdrop" onMouseDown={onClose} aria-hidden="true" />{menu}</> : menu
   // Pane containment keeps content responsive, but also contains fixed-position
   // descendants. Pane pickers escape it so their viewport anchors stay correct.
   return portal || triggerRef.current?.closest?.('.split-body') ? createPortal(content, document.body) : content

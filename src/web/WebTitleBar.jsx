@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowLeft, ArrowRight, Info, SidebarSimple } from '@phosphor-icons/react'
+import { ArrowLeft, ArrowRight, Info, List, Plus, SidebarSimple } from '@phosphor-icons/react'
 import AboutModal from '../AboutModal.jsx'
 import { useConsole } from '../state/console.jsx'
 
@@ -13,9 +13,33 @@ export default function WebTitleBar({
   onForward,
   canBack,
   canForward,
+  phone = false,
+  onNewChat,
 }) {
   const { capabilities } = useConsole()
   const [about, setAbout] = useState(false)
+  const sidebarLabel = sidebarOpen ? 'Collapse the sidebar' : 'Expand the sidebar'
+  if (phone) {
+    return (
+      <header className="web-titlebar web-titlebar--phone">
+        <button type="button" className="web-tb-toggle" onClick={onToggleSidebar}
+          aria-label={sidebarLabel} aria-expanded={sidebarOpen}>
+          <List size={23} />
+        </button>
+        <div className="web-tb-title">OpenRemote</div>
+        {canBack && <button type="button" className="web-tb-toggle" onClick={onBack} aria-label="Back">
+          <ArrowLeft size={21} />
+        </button>}
+        <button type="button" className="web-tb-toggle" onClick={onNewChat} aria-label="New chat">
+          <Plus size={23} />
+        </button>
+        <button type="button" className="web-tb-toggle" onClick={() => setAbout(true)} aria-label="About OpenRemote">
+          <Info size={21} />
+        </button>
+        {about && <AboutModal onClose={() => setAbout(false)} daemonVersion={capabilities?.daemon ?? null} />}
+      </header>
+    )
+  }
   return (
     <header className="web-titlebar">
       <div className="web-tb-left">
@@ -23,8 +47,9 @@ export default function WebTitleBar({
           type="button"
           className="web-tb-toggle"
           onClick={onToggleSidebar}
-          title={sidebarOpen ? 'Collapse the sidebar' : 'Expand the sidebar'}
-          aria-label={sidebarOpen ? 'Collapse the sidebar' : 'Expand the sidebar'}
+          title={sidebarLabel}
+          aria-label={sidebarLabel}
+          aria-expanded={sidebarOpen}
         >
           <SidebarSimple size={16} weight="duotone" />
         </button>
