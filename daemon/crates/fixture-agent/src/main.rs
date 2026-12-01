@@ -69,6 +69,7 @@ pub const SCENARIOS: &[&str] = &[
     "giant-line",
     "ask",
     "drop",
+    "images-v2",
     "boot-crash",
     "dialog",
     "die",

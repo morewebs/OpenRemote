@@ -1,4 +1,4 @@
-import { projectName } from './projects.js'
+import { projectIndex, projectName, projectWorkspace } from './projects.js'
 
 const KEY = 'openremote-project-arrangement'
 const ids = value => [...new Set((Array.isArray(value) ? value : []).filter(id => typeof id === 'string' && id))]
@@ -17,8 +17,8 @@ export function storeProjectPreferences(preferences, storage) {
 }
 
 export function projectRows(project, rows) {
-  const folders = new Set(project?.folders ?? [])
-  return (rows ?? []).filter(row => folders.has(row.workspace))
+  const folders = projectIndex(project ? [project] : [])
+  return (rows ?? []).filter(row => folders.has(projectWorkspace(row)))
 }
 
 export function collapseOtherProjects(projects, id) {
@@ -37,10 +37,9 @@ export function orderProjects(projects, rows, preferences = {}) {
   const pinned = new Set(prefs.pins)
   const rank = new Map(prefs.order.map((id, i) => [id, i]))
   const activity = new Map()
-  const folders = new Map()
-  for (const p of projects ?? []) for (const folder of p.folders ?? []) if (!folders.has(folder)) folders.set(folder, p.id)
+  const folders = projectIndex(projects)
   for (const row of rows ?? []) {
-    const id = folders.get(row.workspace)
+    const id = folders.get(projectWorkspace(row))?.id
     if (id) activity.set(id, Math.max(activity.get(id) ?? 0, row.updatedAt ?? 0))
   }
   return [...(projects ?? [])].sort((a, b) => {
@@ -80,17 +79,16 @@ export function placeProject(displayed, id, targetId, side, preferences = {}) {
 export function filterProjectRows(projects, rows, query = '', projectId = null) {
   const q = query.trim().toLowerCase()
   const scope = (projects ?? []).filter(p => !projectId || p.id === projectId)
-  const folders = new Map()
+  const folders = projectIndex(scope)
   const matching = new Set()
   for (const p of scope) {
     if (q && [projectName(p), ...(p.folders ?? [])].some(s => s.toLowerCase().includes(q))) matching.add(p.id)
-    for (const folder of p.folders ?? []) if (!folders.has(folder)) folders.set(folder, p.id)
   }
   const selected = (rows ?? []).filter(row => {
-    const id = folders.get(row.workspace)
+    const id = folders.get(projectWorkspace(row))?.id
     if (projectId && id !== projectId) return false
     return !q || matching.has(id) || String(row.title ?? '').toLowerCase().includes(q)
   })
-  const occupied = new Set(selected.map(row => folders.get(row.workspace)))
+  const occupied = new Set(selected.map(row => folders.get(projectWorkspace(row))?.id))
   return { projects: scope.filter(p => !q || matching.has(p.id) || occupied.has(p.id)), rows: selected }
 }

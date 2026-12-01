@@ -100,12 +100,13 @@ pub(crate) fn descriptors(value: &Value) -> Vec<ModelDescriptor> {
             let provider = row
                 .get("providerID")
                 .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .unwrap_or("opencode");
-            let model = if id.contains('/') {
-                id.to_string()
-            } else {
-                format!("{provider}/{id}")
+                .filter(|s| !s.is_empty());
+            let model = match provider {
+                Some(provider) => crate::model_key(provider, id),
+                // Older rows without a separate provider can already contain
+                // a qualified model. Preserve their existing pick word.
+                None if id.contains('/') => id.to_string(),
+                None => crate::model_key("opencode", id),
             };
             let reasoning_efforts = row
                 .get("variants")
@@ -159,5 +160,18 @@ mod tests {
         assert_eq!(rows[0].model, "opencode/flint-40b-free");
         assert_eq!(rows[0].resolved_model.as_deref(), Some("flint-40b-free"));
         assert_eq!(rows[0].display_name.as_deref(), Some("Flint 40B Free"));
+    }
+
+    #[test]
+    fn v2_catalog_preserves_gateway_and_namespaced_model_id() {
+        let rows = descriptors(&json!({"data": [
+            {"id": "vendor/vision", "providerID": "fixture"},
+            {"id": "fixture/vision", "providerID": "fixture"},
+            {"id": "legacy/already-qualified"}
+        ]}));
+        assert_eq!(rows[0].model, "fixture/vendor/vision");
+        assert_eq!(rows[0].resolved_model.as_deref(), Some("vendor/vision"));
+        assert_eq!(rows[1].model, "fixture/fixture/vision");
+        assert_eq!(rows[2].model, "legacy/already-qualified");
     }
 }

@@ -169,26 +169,6 @@ html[data-reduce-motion] .nc-skeleton {
   display: flex;
 }
 
-.nc-dev-dot {
-  width: 6px;
-  height: 6px;
-  margin-left: 4px;
-  border-radius: 50%;
-}
-
-.nc-dev-dot--online {
-  background: var(--green);
-}
-
-.nc-dev-dot--offline {
-  background: transparent;
-  border: 1.5px solid var(--dot-idle);
-}
-
-.nc-dev-dot--waiting {
-  background: var(--accent);
-}
-
 .nc-send-group {
   display: flex;
   align-items: center;
@@ -422,7 +402,7 @@ html[data-reduce-motion] .ca-remove {
     min-width: 0;
   }
 
-  .split-area.is-split :is(.nc-meta svg, .nc-send, .nc-dev-dot) {
+  .split-area.is-split :is(.nc-meta svg, .nc-send) {
     flex: none;
   }
 

@@ -1,0 +1,193 @@
+.dv-modal.enroll-machine {
+  width: 460px;
+  padding: 22px;
+  border-color: color-mix(in srgb, var(--accent) 22%, transparent);
+  background: #1e1c23;
+}
+
+.enroll-machine-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.enroll-machine-head .dv-modal-title {
+  font-size: 19px;
+  letter-spacing: -0.02em;
+}
+
+.enroll-machine .dv-modal-close {
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.enroll-machine p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.enroll-machine .enroll-machine-description {
+  margin-top: 8px;
+  max-width: 41ch;
+}
+
+.enroll-machine-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.enroll-machine-actions:not(:empty) {
+  margin-top: 18px;
+}
+
+.enroll-machine-action,
+.enroll-machine-reveal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.enroll-machine-action {
+  background: #d5cced;
+  color: #211b2d;
+}
+
+.enroll-machine-action:hover {
+  background: #e5ddf9;
+}
+
+.enroll-machine-action:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.enroll-machine-reveal {
+  padding-inline: 9px;
+  border: 1px solid var(--line);
+  background: var(--bg-hover);
+  color: var(--text-1);
+  font-size: 12px;
+}
+
+.enroll-machine-reveal:hover {
+  background: var(--bg-active);
+}
+
+.enroll-machine-reveal[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+.enroll-machine-terminal {
+  margin-top: 16px;
+  border: 1px solid var(--line);
+  border-inline-start: 2px solid var(--accent);
+  border-radius: 8px;
+  background: #151418;
+}
+
+.enroll-machine-terminal-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+}
+
+.enroll-machine-terminal-icon {
+  color: var(--accent);
+}
+
+.enroll-machine-terminal-head strong {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.enroll-machine-terminal-head p {
+  font-size: 11.5px;
+}
+
+.enroll-machine-command {
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--line);
+}
+
+.enroll-machine-command textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg-app);
+  color: var(--text-1);
+  font: 12px/1.5 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.enroll-machine .enroll-machine-status,
+.enroll-machine-command p,
+.enroll-machine-link {
+  margin-top: 10px;
+}
+
+.enroll-machine .enroll-machine-status,
+.enroll-machine-command p {
+  font-size: 12px;
+}
+
+.enroll-machine-link input {
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg-app);
+  color: var(--text-1);
+  font: 12px/1.5 var(--font-mono);
+}
+
+.enroll-machine-status.is-waiting {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+
+.enroll-machine-status.is-waiting::before {
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.enroll-machine :is(button, input, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 639px) {
+  .dv-modal.enroll-machine {
+    padding: 16px;
+  }
+
+  .enroll-machine-action,
+  .enroll-machine-reveal {
+    min-height: 44px;
+  }
+}

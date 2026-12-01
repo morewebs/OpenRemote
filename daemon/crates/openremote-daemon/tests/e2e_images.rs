@@ -157,6 +157,101 @@ async fn a_picture_reaches_a_codex_chat_as_a_local_image() {
 }
 
 #[tokio::test]
+async fn pictures_reach_opencode_v2_without_a_model_allowlist() {
+    let daemon = start_daemon(&[("opencode", fixture_agent())]).await;
+    let ws = workspace(Some("images-v2"));
+    let id = create(&daemon, "opencode", &ws).await;
+    let events_path = format!("/sessions/{id}/events");
+    for (index, text) in ["what is this?", ""].into_iter().enumerate() {
+        let response = call(
+            &daemon,
+            "POST",
+            &format!("/sessions/{id}/prompts"),
+            Some(json!({
+                "request_id": format!("opencode-image-{index}"),
+                "text": text,
+                "attachments": attachment()
+            })),
+        )
+        .await;
+        assert_eq!(response.status, 200, "raw: {}", response.raw);
+        let events = until_count(&daemon, &events_path, "turn.completed", index + 1).await;
+        until_status(&daemon, &id, &["idle"]).await;
+        assert_eq!(user_images(&events).len(), index + 1);
+        let prompt = last_recorded(&ws, "fixture-opencode-input");
+        assert_eq!(prompt["text"], text);
+        assert_eq!(
+            prompt["files"],
+            json!([{"uri": format!("data:image/png;base64,{}", png_b64())}])
+        );
+    }
+    picture_is_served(&daemon).await;
+}
+
+#[tokio::test]
+async fn switching_from_text_to_vision_keeps_the_model_and_delivers_the_image() {
+    let daemon = start_daemon(&[("opencode", fixture_agent())]).await;
+    let ws = workspace(Some("images-v2"));
+    let created = call(
+        &daemon,
+        "POST",
+        "/sessions",
+        Some(json!({
+            "request_id": "opencode-switch-create",
+            "harness": "opencode",
+            "workspace": ws.path(),
+            "model": "fixture/text"
+        })),
+    )
+    .await;
+    assert_eq!(created.status, 201, "{}", created.raw);
+    let id = created.body["id"].as_str().unwrap();
+    let events_path = format!("/sessions/{id}/events");
+    let prompts_path = format!("/sessions/{id}/prompts");
+    let first = call(
+        &daemon,
+        "POST",
+        &prompts_path,
+        Some(json!({"request_id": "opencode-switch-text", "text": "first turn"})),
+    )
+    .await;
+    assert_eq!(first.status, 200, "{}", first.raw);
+    until_count(&daemon, &events_path, "turn.completed", 1).await;
+    until_status(&daemon, id, &["idle"]).await;
+
+    let switched = call(
+        &daemon,
+        "POST",
+        &format!("/sessions/{id}/settings"),
+        Some(json!({"request_id": "opencode-switch-vision", "model": "fixture/vendor/vision"})),
+    )
+    .await;
+    assert_eq!(switched.status, 200, "{}", switched.raw);
+    let image = call(
+        &daemon,
+        "POST",
+        &prompts_path,
+        Some(
+            json!({"request_id": "opencode-switch-image", "text": "", "attachments": attachment()}),
+        ),
+    )
+    .await;
+    assert_eq!(image.status, 200, "{}", image.raw);
+    let events = until_count(&daemon, &events_path, "turn.completed", 2).await;
+    assert_eq!(
+        user_images(&events),
+        vec![json!({"blob": png_sha(), "mime": "image/png"})]
+    );
+    let prompt = last_recorded(&ws, "fixture-opencode-input");
+    assert_eq!(
+        prompt["files"],
+        json!([{"uri": format!("data:image/png;base64,{}", png_b64())}])
+    );
+    let chat = until_status(&daemon, id, &["idle"]).await;
+    assert_eq!(chat["model"], "fixture/vendor/vision");
+}
+
+#[tokio::test]
 async fn queued_and_steered_messages_keep_their_pictures() {
     let daemon = start_daemon(&[("claude", fixture_agent())]).await;
     let ws = workspace(Some("hold"));

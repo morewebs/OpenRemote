@@ -99,7 +99,7 @@ test('a grace with no verdict does not offer the restart, and does not promise i
 
 test('first boot holds the whole workspace until a configured connection is ready', () => {
   const app = source('App.jsx')
-  assert.match(app, /const showDaemonScreen =[\s\S]*?onboarded && !everConnected && \(connection\.state === 'connecting'/)
+  assert.match(app, /const showDaemonScreen = !everConnected && \([\s\S]*?onboarded && \(connection\.state === 'connecting'/)
   assert.match(app, /const workspaceReady = onboarded && !showDaemonScreen/)
   assert.match(app, /\) : showDaemonScreen \? \([\s\S]*?<DaemonStatus/)
   assert.doesNotMatch(source('main.jsx'), /<Splash\s*\/>/, 'no fixed splash hold after readiness')

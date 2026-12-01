@@ -1,6 +1,4 @@
-// One device of the user's Cloud: what it is, the synced chats it runs
-// (from this computer's copies, so they show even while it's offline),
-// and a link to its Apps. Removing a
+// One device of the user's Cloud: what it is and a link to its Apps. Removing a
 // device takes it out of the Cloud: the chats it ran stay on it until they
 // are deleted there, and its Local chats stay. Leaving Cloud from this
 // computer is the one that deletes anything now - the synced copies held
@@ -8,24 +6,12 @@
 
 import { useRef, useState } from 'react'
 import { Trash, X } from '@phosphor-icons/react'
-import AgentAvatar from './AgentAvatar.jsx'
 import HarnessManagerModal from './HarnessManagerModal.jsx'
 import { useConsole } from './state/console.jsx'
-import { harnessName } from './harness-names.js'
 import { useBack } from './use-back.js'
 import { useDialog } from './dialog-focus.js'
 import { isPhone, kindLabel, platformLabel, selfLabel } from './cloud.js'
 import { errorCopy } from './error-copy.js'
-
-const STATUS_LABEL = {
-  starting: 'Starting',
-  working: 'Running',
-  waiting: 'Needs a decision',
-  idle: 'Idle',
-  stopped: 'Stopped',
-  failed: 'Failed',
-}
-const LIVE = ['starting', 'working']
 
 function seen(device) {
   if (device.online) return 'Online now'
@@ -34,7 +20,7 @@ function seen(device) {
   return `Offline · last seen ${when.toLocaleString()}`
 }
 
-export default function MachineModal({ device, onOpenChat, onClose }) {
+export default function MachineModal({ device, onClose }) {
   useBack(true, onClose)
   const panelRef = useRef(null)
   useDialog(panelRef, onClose)
@@ -45,11 +31,14 @@ export default function MachineModal({ device, onOpenChat, onClose }) {
   const [error, setError] = useState(null)
   const isMe = device.id === thisDevice
   const canManageApps = !isPhone(device) && (isMe || device.kind === 'machine')
-  const sessionRows = (sessions ?? []).filter((s) => s.executor === device.id)
-  // Every synced session this console holds a copy of: what leaving Cloud
-  // deletes here, and what the counts below are about. A copy of a chat that
-  // runs elsewhere is deleted along with the ones that run here.
-  const syncedCopies = (sessions ?? []).filter((s) => s.executor).length
+  // Leaving Cloud here deletes all synced copies, even those that run elsewhere.
+  // Removing another device only concerns that device's chats.
+  let affectedChats = 0
+  if (confirmRemove) {
+    for (const { executor } of sessions ?? []) {
+      if (isMe ? executor : executor === device.id) affectedChats++
+    }
+  }
   const chatCount = (n) => `${n} synced ${n === 1 ? 'chat' : 'chats'}`
 
   const act = async (action) => {
@@ -92,34 +81,6 @@ export default function MachineModal({ device, onOpenChat, onClose }) {
             This device's key changed since it joined, so nothing connects to it. Remove it and add it again.
           </p>
         )}
-
-        <div className="dv-label-row">
-          <span>Chats it runs</span>
-          <span className="dv-label-val">{sessionRows.length}</span>
-        </div>
-        <div className="dv-agents">
-          {sessionRows.length === 0 && <p className="dv-empty">No synced chats run here.</p>}
-          {sessionRows.map((s) => (
-            <button
-              key={s.id}
-              className="dv-agent"
-              onClick={() => {
-                onClose()
-                onOpenChat(s.id)
-              }}
-            >
-              <AgentAvatar agent={s} size={26} />
-              <span className={`dv-agent-dot${LIVE.includes(s.status) ? '' : ' idle'}`} />
-              <div className="dv-agent-body">
-                <div className="dv-agent-top">
-                  <span className={s.title ? 'dv-agent-name pv' : 'dv-agent-name'}>{s.title ?? harnessName(s.harness)}</span>
-                  <span className="dv-agent-status">{STATUS_LABEL[s.status] ?? s.status}</span>
-                </div>
-                <div className="dv-agent-sub">{harnessName(s.harness)}</div>
-              </div>
-            </button>
-          ))}
-        </div>
 
         {canManageApps && (
           <div className="dv-label-row">
@@ -180,12 +141,12 @@ export default function MachineModal({ device, onOpenChat, onClose }) {
         {confirmRemove && (
           <p className="dv-modal-hint">
             {isMe && isPhone(device)
-              ? `This phone leaves your Cloud and deletes its ${chatCount(syncedCopies)} here. Its Local chats stay.`
+              ? `This phone leaves your Cloud and deletes its ${chatCount(affectedChats)} here. Its Local chats stay.`
               : isMe
-                ? `This computer leaves your Cloud and deletes its ${chatCount(syncedCopies)} here. Its Local chats stay.`
-                : sessionRows.length === 0
+                ? `This computer leaves your Cloud and deletes its ${chatCount(affectedChats)} here. Its Local chats stay.`
+                : affectedChats === 0
                   ? <><span className="pv">{device.name}</span> leaves your Cloud. Its copies of synced chats stay on it until they are deleted there. Its Local chats stay.</>
-                  : <><span className="pv">{device.name}</span> leaves your Cloud. Its {chatCount(sessionRows.length)} stay on it until they are deleted there, and they stay listed here. Its Local chats stay.</>}
+                  : <><span className="pv">{device.name}</span> leaves your Cloud. Its {chatCount(affectedChats)} stay on it until they are deleted there, and they stay listed in Cloud chats. Its Local chats stay.</>}
           </p>
         )}
       </div>

@@ -64,10 +64,20 @@ export function projectIndex(projects) {
   const byFolder = new Map()
   for (const project of projects ?? []) {
     for (const folder of project.folders ?? []) {
-      if (!byFolder.has(folder)) byFolder.set(folder, project)
+      const key = folderKey(folder, project.projectMachine)
+      if (!byFolder.has(key)) byFolder.set(key, project)
     }
   }
   return byFolder
+}
+
+// Cloud project paths are meaningful only on the machine that owns them.
+function folderKey(folder, machine) {
+  return folder && machine ? JSON.stringify([machine, folder]) : folder
+}
+
+export function projectWorkspace(row) {
+  return folderKey(row.workspace, row.projectMachine)
 }
 
 /// The projects that hold an unread chat, in one pass over `rows`. Counting
@@ -78,7 +88,7 @@ export function unreadProjects(rows, unread, index) {
   if (!unread || unread.size === 0) return hot
   for (const row of rows ?? []) {
     if (!unread.has(row.id)) continue
-    const project = index?.get(row.workspace) ?? null
+    const project = index?.get(projectWorkspace(row)) ?? null
     if (project) hot.add(project.id)
   }
   return hot
@@ -89,7 +99,7 @@ export function sections(projects, rows, index = null) {
   const byFolder = index ?? projectIndex(projects)
   const flat = []
   for (const row of rows ?? []) {
-    const project = byFolder.get(row.workspace) ?? null
+    const project = byFolder.get(projectWorkspace(row)) ?? null
     if (project && byProject.has(project.id)) byProject.get(project.id).items.push(row)
     else flat.push(row)
   }
@@ -116,7 +126,7 @@ export function waitingProjects(rows, index) {
   const counts = new Map()
   for (const row of rows ?? []) {
     if (!row || !isWaiting(row.liveStatus, row.polledStatus)) continue
-    const project = index?.get(row.workspace) ?? null
+    const project = index?.get(projectWorkspace(row)) ?? null
     if (!project) continue
     counts.set(project.id, (counts.get(project.id) ?? 0) + 1)
   }

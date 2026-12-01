@@ -461,9 +461,8 @@ pub struct HarnessRegistry {
 /// the rest are the driver's own code paths, not a guess from the console.
 /// Attachments are pictures sent with a message: claude takes base64 image
 /// blocks in its stream-json user message, codex local image files as turn
-/// input, pi base64 `images` on its rpc prompt. The others' wires carry
-/// words alone, so the daemon refuses a message with pictures for them
-/// before anything is written.
+/// input, pi base64 `images` on its rpc prompt, and OpenCode v2 inline files.
+/// This describes the transport, not the selected model's capabilities.
 fn honors(id: &str, version: Option<&str>) -> openremote_core::HarnessHonors {
     let fast = fast_supported(id, version);
     match id {
@@ -499,9 +498,11 @@ fn honors(id: &str, version: Option<&str>) -> openremote_core::HarnessHonors {
             tools: false,
             attachments: true,
         },
-        // OpenCode has no wire for any of these (its permission word rides
-        // its own config, which is not a row here), and Antigravity's effort
-        // rides in the model id: neither driver honors one of these controls.
+        "opencode" => openremote_core::HarnessHonors {
+            attachments: version.is_some_and(|v| version_at_least(v, (2, 0, 0))),
+            ..Default::default()
+        },
+        // Antigravity's effort rides in the model id.
         _ => openremote_core::HarnessHonors::default(),
     }
 }
@@ -1215,6 +1216,8 @@ mod tests {
                 "{id} does not honor a control its driver ignores: {row:?}"
             );
         }
+        assert!(honors("opencode", Some("2.0.0")).attachments);
+        assert!(!honors("opencode", Some("1.16.0")).attachments);
         // Fast is the version's fact on the two harnesses that have it.
         assert!(!honors("claude", Some("2.1.204")).fast);
         assert!(!honors("codex", Some("0.109.9")).fast);

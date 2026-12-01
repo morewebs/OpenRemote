@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addressLabel, addressToOpen, asideAbout, readSignInWords } from './signin-words.js'
+import { addressLabel, addressToOpen, appDeviceCode, asideAbout, readSignInWords } from './signin-words.js'
 
 // The shape codex prints, shortened: a local server, an authorize address, and
 // an aside for machines without a desktop.
@@ -44,4 +44,23 @@ test('with no address there is nothing to open, and the words are kept', () => {
   assert.deepEqual(read.words, ['The harness wants a paste of its code.'])
   // Anything that is not a line of words is not a line.
   assert.deepEqual(readSignInWords([null, 3, 'ok']).words, ['ok'])
+})
+
+test('a callback or incidental help link never launches a browser while waiting for the login URL', () => {
+  const initial = [
+    'Starting local server at http://[::1]:1455.',
+    'Troubleshooting https://example.com/docs/troubleshooting#connections',
+  ]
+  assert.equal(addressToOpen(initial.slice(0, 1)), null)
+  assert.equal(readSignInWords(initial).autoAddress, null)
+  assert.equal(readSignInWords([...initial, 'https://x.example/device']).autoAddress, 'https://x.example/device')
+  assert.equal(readSignInWords(['Sign in: http://x.example/device']).autoAddress, null)
+  assert.equal(readSignInWords(['Sign in: https://user@x.example/device']).address, null)
+})
+
+test('a device code needs a verification prompt unless the managed flow already validated it', () => {
+  assert.equal(appDeviceCode(['Device code: GROK-1234'], false), 'GROK-1234')
+  assert.equal(appDeviceCode(['Enter this one-time code:', 'ABC-1234'], false), 'ABC-1234')
+  assert.equal(appDeviceCode(['https://auth.openai.com/codex/device', 'ABC-1234'], true), 'ABC-1234')
+  assert.equal(appDeviceCode(['Paste the authorization code here:', 'WAITING'], false), null)
 })

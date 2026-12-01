@@ -15,8 +15,15 @@ test("picture support is read from the daemon's honors.attachments, never the br
     assert.doesNotMatch(read(file), /image_input/, `${file} reads image_input`)
   }
   assert.match(read('composer-attachments.js'), /row\.honors\?\.attachments === true/)
-  assert.match(read('ChatView.jsx'), /takesPictures\(harness, chat\.harness\)/)
+  assert.match(read('ChatView.jsx'), /takesPictures\(attachmentHarness, chat\.harness\)/)
   assert.match(read('NewChat.jsx'), /takesPictures\(currentHarness, currentHarness\?\.id\)/)
+})
+
+test('a remote chat checks the executing device for picture support before opening any picker', () => {
+  const chat = read('ChatView.jsx')
+  assert.match(chat, /const attachmentHarness = elsewhere \? appCaps\?\.harnesses\?\.find/)
+  assert.match(chat, /remoteCatalog\?\.device === chat\.executor/)
+  assert.match(chat, /if \(!elsewhere\) return[^]*?capabilitiesFor\(chat\.executor\)/)
 })
 
 test("a user's message and another agent's both show their pictures; the origin chip stays", () => {

@@ -29,6 +29,7 @@ import { accountTokens } from './web/account-session.js'
 import { clearDevice, clearTokens, loadDevice, loadTokens, saveDevice } from './web/session.js'
 import WebShell from './web/WebShell.jsx'
 import SignInSurface from './web/SignInSurface.jsx'
+import RootBoundary from './RootBoundary.jsx'
 
 // Before first paint: the persisted reduce-motion, density and privacy mode,
 // so the page never flashes animated, mis-spaced or readable.
@@ -134,4 +135,8 @@ function WebRoot() {
   )
 }
 
-createRoot(document.getElementById('root')).render(<WebRoot />)
+createRoot(document.getElementById('root')).render(
+  <RootBoundary>
+    <WebRoot />
+  </RootBoundary>,
+)

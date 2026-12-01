@@ -992,7 +992,6 @@ html[data-density='compact'] :not(.is-mobile) > .sidebar .chat-row {
 }
 
 html[data-reduce-motion] .ab-bar span,
-html[data-reduce-motion] .dv-agent-dot,
 html[data-reduce-motion] .dot--running {
   animation: none;
 }

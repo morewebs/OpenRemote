@@ -187,6 +187,10 @@ pub const PAGE: &str = r##"<!doctype html>
   @media (prefers-reduced-motion: reduce) {
     * { transition: none !important; animation: none !important; }
   }
+  .identity-footer { border-top: 0; padding-top: 0; }
+  .identity{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px;font:13px/1.6 system-ui,sans-serif;color:#aaaab5}
+  .identity a{display:inline-flex;align-items:center;min-height:24px;color:inherit;text-decoration:none;white-space:nowrap}
+  .identity a:hover,.identity a:focus-visible{color:#e3b7f4;text-decoration:underline;text-underline-offset:3px}
 </style>
 </head>
 <body>
@@ -226,6 +230,15 @@ pub const PAGE: &str = r##"<!doctype html>
       you trust.
     </footer>
   </section>
+  <footer class="identity-footer">
+    <nav class="identity" aria-label="moreweb links">
+      <a href="https://github.com/morewebs" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="https://t.me/iWebbIO" target="_blank" rel="noopener noreferrer">Telegram</a>
+      <span aria-hidden="true">&middot;</span>
+      <!--email_off--><a href="mailto:info@moreweb.space">Contact us</a><!--/email_off-->
+    </nav>
+  </footer>
 </main>
 <script>
 (function () {

@@ -75,23 +75,32 @@ impl Driver {
     }
 
     pub async fn send_prompt(&mut self, prompt: &Prompt) -> Result<(), DriverError> {
-        let text = prompt.text_only("OpenCode")?;
-        self.turn_open.store(true, Ordering::SeqCst);
+        if self.wire == Wire::V1 && !prompt.images.is_empty() {
+            return Err(DriverError::Harness(
+                "Update OpenCode to v2 to send pictures".into(),
+            ));
+        }
         // A prompt that starts with one of OpenCode's own commands runs it
         // through OpenCode's command endpoint (its template, its
         // `$ARGUMENTS`); anything else is a plain prompt.
-        if let Some((name, arguments)) = self.leading_command(text).await {
-            let (path, body) = command_call(self.wire, &self.session_id, &name, &arguments);
-            self.client.post(&path, body).await?;
-            return Ok(());
+        let (path, mut body) =
+            if let Some((name, arguments)) = self.leading_command(&prompt.text).await {
+                command_call(self.wire, &self.session_id, &name, &arguments)
+            } else {
+                (
+                    format!("/api/session/{}/prompt", self.session_id),
+                    prompt_body(self.wire, &prompt.text),
+                )
+            };
+        // The v2 prompt and command endpoints both accept data URI files.
+        // OpenCode applies the provider and model's own image rules.
+        if !prompt.images.is_empty() {
+            body["files"] = Value::Array(prompt.images.iter().map(|image| {
+                json!({"uri": format!("data:{};base64,{}", image.mime, image.data)})
+            }).collect());
         }
-        self.client
-            .post(
-                &format!("/api/session/{}/prompt", self.session_id),
-                prompt_body(self.wire, text),
-            )
-            .await?;
-        Ok(())
+        self.turn_open.store(true, Ordering::SeqCst);
+        self.client.post(&path, body).await.map(|_| ())
     }
 
     /// One of OpenCode's terminal commands, through its server: the
@@ -566,7 +575,14 @@ fn map_event(event: &Value, session_id: &str) -> Option<DriverEvent> {
             .pointer("/model/id")
             .and_then(Value::as_str)
             .map(|model| DriverEvent::ModelReported {
-                model: model.to_string(),
+                model: properties
+                    .pointer("/model/providerID")
+                    .and_then(Value::as_str)
+                    .filter(|provider| !provider.is_empty())
+                    .map_or_else(
+                        || model.to_string(),
+                        |provider| crate::model_key(provider, model),
+                    ),
             }),
         "session.next.text.delta" | "session.text.delta" => properties
             .get("delta")
@@ -919,12 +935,8 @@ fn map_form(properties: &Value) -> Option<DriverEvent> {
 }
 
 fn model_ref(model: &str) -> Value {
-    let provider = model.split('/').next().unwrap_or("");
-    if model.contains('/') {
-        json!({"id": model.split('/').nth(1).unwrap_or(model), "providerID": provider})
-    } else {
-        json!({"id": model, "providerID": "opencode"})
-    }
+    let (provider, id) = model.split_once('/').unwrap_or(("opencode", model));
+    json!({"id": id, "providerID": provider})
 }
 
 fn start_time_settings() -> DriverError {

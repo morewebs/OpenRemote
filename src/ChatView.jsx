@@ -668,7 +668,7 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
     !web && !isMobile && reachable && chat.appAccountId ? chat.harness : null,
   )
   const boundAccount = accountState.accounts.find((account) => account.id === chat.appAccountId)
-  const [appCaps, setAppCaps] = useState(null)
+  const [remoteCatalog, setRemoteCatalog] = useState(null)
   const [appError, setAppError] = useState(null)
   const [appAttempt, setAppAttempt] = useState(0)
   const [customDraft, setCustomDraft] = useState('')
@@ -703,24 +703,23 @@ export default function ChatView({ chat, onBack, focused = true, web = false, on
   // picked in the browser (attachments.js keeps them per composer).
   const attached = useAttachments(composerKey)
   const harness = (capabilities?.harnesses ?? []).find((h) => h.id === chat.harness)
+  const appCaps = remoteCatalog?.device === chat.executor ? remoteCatalog?.caps : null
   useEffect(() => {
-    if (picker?.kind !== 'harness' || !elsewhere) return
+    if (!elsewhere) return
     let cancelled = false
-    setAppCaps(null)
     setAppError(null)
     if (!reachable) { setAppError(`Connect to ${where} to choose an App.`); return }
     capabilitiesFor(chat.executor).then(caps => {
       if (cancelled) return
-      if (caps) setAppCaps(caps)
+      if (caps) setRemoteCatalog({ device: chat.executor, caps })
       else setAppError(`Could not load Apps on ${where}.`)
     }).catch(() => { if (!cancelled) setAppError(`Could not load Apps on ${where}.`) })
     return () => { cancelled = true }
-  }, [picker?.kind, elsewhere, chat.executor, reachable, capabilitiesFor, appAttempt])
+  }, [elsewhere, chat.executor, reachable, capabilitiesFor, appAttempt, where])
   const availableApps = ((elsewhere ? appCaps : capabilities)?.harnesses ?? []).filter(pickable)
-  // The daemon's honors.attachments for the chat's app; a chat whose app
-  // this computer does not list (it runs elsewhere) falls back to the apps
-  // known to read pictures, and that device's daemon still has the last word.
-  const takesImages = takesPictures(harness, chat.harness)
+  // Only the executor's App row can decide what its driver carries.
+  const attachmentHarness = elsewhere ? appCaps?.harnesses?.find((h) => h.id === chat.harness) : harness
+  const takesImages = takesPictures(attachmentHarness, chat.harness)
   // What this window calls the chat's harness: the daemon's own name when the
   // harness list has a row for it (a plugin harness is only named there),
   // else the id the chat carries.

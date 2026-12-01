@@ -49,11 +49,20 @@ export function connectionNotice({
   restartable = false,
   showsOwnError = false,
   error = null,
+  daemonFailure = null,
 } = {}) {
-  // A working connection has nothing to say, and neither do the two states
-  // that are not a fault yet: 'connecting' and 'new' are the normal first
-  // moments of a session, and 'waiting-daemon' replaces the whole body with
-  // the daemon's own screen, which already carries the news and the button.
+  // Only the first boot gets a dedicated screen. A daemon can fail again
+  // while reconnecting; keep the workspace and explain that failure here.
+  if (everConnected && (state === 'connecting' || state === 'waiting-daemon')) {
+    const detail = state === 'waiting-daemon'
+      ? detailOf(typeof daemonFailure === 'string' ? daemonFailure : daemonFailure?.text)
+      : null
+    return {
+      title: 'Reconnecting to the background service',
+      note: detail ?? 'OpenRemote will reconnect when the service answers.',
+      action: detail && restartable ? 'restart' : null,
+    }
+  }
   if (state !== 'error') return null
   // A chat's transcript and the New chat home print the daemon sentence in
   // their own error line; a second copy above them is the same news twice.

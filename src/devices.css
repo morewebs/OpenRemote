@@ -312,22 +312,10 @@
   color: var(--text-3);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .dv-agent-dot {
-    animation: none;
-  }
-}
-
 /* ── device modal ── */
 
 .dv-devmodal {
   width: 480px;
-}
-
-.dv-dev-id {
-  display: flex;
-  align-items: center;
-  gap: 14px;
 }
 
 .dv-presence {
@@ -372,15 +360,6 @@
   color: var(--text-2);
 }
 
-.dv-label-val {
-  font-weight: 600;
-  color: var(--text-2);
-}
-
-.dv-label-val--up {
-  color: var(--green);
-}
-
 /* uptime band: 48 half-hour slices, oldest left; up = solid green,
    down = hollow ring (matches the offline dot treatment) */
 .dv-band {
@@ -406,97 +385,6 @@
 
 .dv-slice.down:hover {
   border-color: var(--text-3);
-  background: transparent;
-}
-
-.dv-agents {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.dv-agent {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 9px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: default;
-  text-align: left;
-}
-
-.dv-agent:hover {
-  background: var(--bg-hover);
-}
-
-.dv-agent:disabled {
-  cursor: default;
-}
-
-.dv-agent-body {
-  flex: 1;
-  min-width: 0;
-}
-
-.dv-agent-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.dv-agent-name {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-1);
-}
-
-.dv-agent-dot {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--green);
-  animation: dv-pulse 2.4s ease-in-out infinite;
-}
-
-.dv-agent-dot.idle {
-  background: transparent;
-  border: 1.5px solid var(--dot-idle);
-  animation: none;
-}
-
-.dv-agent-sub {
-  margin-top: 2px;
-  overflow: hidden;
-  font-size: 12px;
-  color: var(--text-3);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-@keyframes dv-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0.35;
-  }
-}
-
-/* offline device: same popup, last-known state, dimmed */
-.dv-devmodal.off .dv-dev-id,
-.dv-devmodal.off .dv-agents {
-  opacity: 0.6;
-}
-
-.dv-devmodal.off .dv-agent:hover {
   background: transparent;
 }
 
@@ -604,8 +492,7 @@
   color: var(--text-3);
 }
 
-.dv-waitnote,
-.dv-empty {
+.dv-waitnote {
   margin: 14px 0 0;
   color: var(--text-3);
   font-size: 12.5px;
@@ -631,12 +518,6 @@
 }
 
 /* ── slice-2 additions: the real machine facts ── */
-
-.dv-agent-status {
-  flex: none;
-  font-size: 11.5px;
-  color: var(--text-3);
-}
 
 .dv-token {
   margin: 10px 0 0;
@@ -721,10 +602,6 @@
     line-height: 1.5;
     overflow-wrap: anywhere;
   }
-}
-
-html[data-reduce-motion] .dv-agent-dot {
-  animation: none;
 }
 
 /* This computer's own switch: a machine runs chats for the other devices. */

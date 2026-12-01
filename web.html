@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>OpenRemote</title>
+    <link rel="stylesheet" href="/ui-recovery.css" />
     <!--
       A page may point this build at another gateway before the console
       starts: the local end-to-end check runs the project's in-memory gateway
@@ -18,6 +19,12 @@
   </head>
   <body>
     <div id="root"></div>
+    <main id="ui-recovery">
+      <div class="boot-wait">
+        <div class="boot-ring" role="status" aria-label="Starting OpenRemote"></div>
+        <a href="">Reload OpenRemote</a>
+      </div>
+    </main>
     <script type="module" src="/src/web-main.jsx"></script>
   </body>
 </html>

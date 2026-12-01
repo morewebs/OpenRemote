@@ -52,6 +52,17 @@ pub(crate) struct Saved {
     y: f64,
 }
 
+impl Saved {
+    fn usable(&self) -> bool {
+        self.width.is_finite()
+            && self.height.is_finite()
+            && self.x.is_finite()
+            && self.y.is_finite()
+            && self.width >= DRAG_MIN
+            && self.height >= TITLE_BAND
+    }
+}
+
 /// When the file was last written, so a drag does not rewrite it per pixel.
 static LAST_WRITE: Mutex<Option<Instant>> = Mutex::new(None);
 
@@ -83,11 +94,17 @@ pub fn centred(size: (f64, f64), work: Rect) -> (f64, f64) {
     )
 }
 
-/// Whether a window's geometry is worth remembering. A maximized window's
-/// size and place are the screen's, not a choice: storing them would make the
-/// next launch open at screen size and lose the resting size the user picked.
-pub(crate) fn resting(maximized: bool) -> bool {
-    !maximized
+/// Only a normal window has the resting geometry the user picked. On Windows,
+/// a minimized window can report a tiny rectangle parked far off-screen.
+fn resting(maximized: bool, minimized: bool) -> bool {
+    !maximized && !minimized
+}
+
+fn window_is_resting(window: &Window) -> bool {
+    resting(
+        window.is_maximized().unwrap_or(true),
+        window.is_minimized().unwrap_or(true),
+    )
 }
 
 /// The size and position the window should open at.
@@ -103,6 +120,9 @@ pub(crate) fn place(
     works: &[Rect],
     primary: Rect,
 ) -> ((f64, f64), (f64, f64)) {
+    // Older builds stored the minimized rectangle. Ignore it altogether;
+    // neither its position nor its size was chosen by the user.
+    let saved = saved.filter(Saved::usable);
     // The monitor the saved position still lands on, if any.
     let landing = saved.and_then(|saved| {
         works
@@ -164,9 +184,9 @@ pub fn open(app: &AppHandle) {
 
 /// Remember where the window is, at most every `SAVE_EVERY`.
 pub fn remember(window: &Window) {
-    // The same rule as the write below, checked before the debounce so a
-    // maximized window does not spend the slot either.
-    if !resting(window.is_maximized().unwrap_or(false)) {
+    // Check before the debounce so a minimized or maximized window cannot
+    // spend the write slot.
+    if !window_is_resting(window) {
         return;
     }
     {
@@ -187,9 +207,8 @@ pub fn save_now(window: &Window) {
 
 fn save(window: &Window) {
     // The last writer of a session is this one (via `save_now` on close), so
-    // the guard belongs on the write itself as well: closing while maximized
-    // must not store the screen's size as the resting size.
-    if !resting(window.is_maximized().unwrap_or(false)) {
+    // the guard belongs on the write itself as well.
+    if !window_is_resting(window) {
         return;
     }
     let app = window.app_handle();
@@ -207,6 +226,9 @@ fn save(window: &Window) {
         x: pos.x,
         y: pos.y,
     };
+    if !saved.usable() {
+        return;
+    }
     if let Some(path) = store_path(app) {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -220,9 +242,7 @@ fn save(window: &Window) {
 fn read(app: &AppHandle) -> Option<Saved> {
     let path = store_path(app)?;
     let raw = std::fs::read(path).ok()?;
-    let saved: Saved = serde_json::from_slice(&raw).ok()?;
-    // A damaged or absurd file is no better than no file.
-    (saved.width >= 1.0 && saved.height >= 1.0).then_some(saved)
+    serde_json::from_slice(&raw).ok()
 }
 
 fn store_path(app: &AppHandle) -> Option<PathBuf> {
@@ -350,12 +370,29 @@ mod tests {
         assert_eq!(pos, (0.0, 0.0));
     }
 
+    #[test]
+    fn a_saved_windows_minimize_rectangle_opens_at_the_default_size() {
+        let screen = work(1920.0, 1040.0);
+        let minimized = super::Saved {
+            width: 144.0,
+            height: 19.0,
+            x: -32000.0,
+            y: -32000.0,
+        };
+        assert_eq!(
+            place(Some(minimized), (1440.0, 900.0), MIN, &[screen], screen),
+            place(None, (1440.0, 900.0), MIN, &[screen], screen)
+        );
+    }
+
     /// Both write paths (the debounced one and the close path) ask this, so
     /// the rule has one home. The window itself cannot be built in a unit
     /// test; what is pinned here is the answer, not the call.
     #[test]
-    fn a_maximized_window_never_becomes_the_resting_size() {
-        assert!(resting(false));
-        assert!(!resting(true));
+    fn only_a_normal_window_can_replace_the_resting_geometry() {
+        assert!(resting(false, false));
+        assert!(!resting(true, false));
+        assert!(!resting(false, true));
+        assert!(!resting(true, true));
     }
 }

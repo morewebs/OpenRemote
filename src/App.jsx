@@ -162,6 +162,7 @@ function Shell() {
     sessions,
     chats,
     connection,
+    daemon,
     ensureChat,
     cloud,
     watchChats,
@@ -366,6 +367,7 @@ function Shell() {
   // row away; the words themselves live in connection-notice.js.
   const daemonRow = connectionNotice({
     state: connection.state,
+    daemonFailure: daemon?.error,
     everConnected,
     restartable: hasTauri && !isMobile,
     showsOwnError: view === 'new' || isChatView(view),
@@ -926,11 +928,11 @@ function Shell() {
   // A new chat already in a project (the sidebar's + on a project, the
   // palette's project rows): the home screen with that project chosen and
   // its message box focused.
-  const newChatIn = (id) => {
+  const newChatIn = (id, target = null) => {
     // A project row opens a New chat of its own chosen project, so any setup
     // left from the last press of "New chat with this setup" is spent.
     setSetupSeed(null)
-    setPresetProject({ id, nonce: Date.now(), leafId: leaves(layout.root).find(p => p.view === null).id })
+    setPresetProject({ id, target, nonce: Date.now(), leafId: leaves(layout.root).find(p => p.view === null).id })
     focusPrimary()
     navigate('new')
     if (typeof window !== 'undefined' && !window.matchMedia('(min-width: 640px)').matches)
@@ -1096,7 +1098,7 @@ function Shell() {
   ) : view === 'teams' ? (
     <TeamsView key={teamsAccount} directory={directory} email={cloud?.account?.email} signedIn={Boolean(teamsAccount)} onAccount={() => openInFocus('account')} />
   ) : view === 'mobile' ? (
-    <MobileView onOpenChat={openSession} />
+    <MobileView />
   ) : view === 'metrics' ? (
     <MetricsView />
   ) : view === 'plugins' ? (
@@ -1132,7 +1134,7 @@ function Shell() {
             topRight={<FloatingBar browserOn={browserOpen} onBrowser={canBrowse ? toggleBrowser : null} />}
           />
         ))}
-      {view === 'machines' && <MachinesView onOpenChat={openSession} openDevice={openDevice} />}
+      {view === 'machines' && <MachinesView openDevice={openDevice} />}
       {!STATIC_VIEWS.includes(view) &&
         (chat ? (
           <ChatView key={chat.id} chat={chat} focused={primaryFocused} onOpenPlugins={() => goView('plugins')}
@@ -1240,9 +1242,11 @@ function Shell() {
 
   // First boot cannot render a workspace and then take it away when the
   // grace expires. After a connection has worked, keep its UI on reconnect.
-  const showDaemonScreen = connection.state === 'waiting-daemon'
-    || (onboarded && !everConnected && (connection.state === 'connecting'
+  const showDaemonScreen = !everConnected && (
+    connection.state === 'waiting-daemon'
+    || (onboarded && (connection.state === 'connecting'
       || connection.state === 'error' || (hasTauri && connection.state === 'new')))
+  )
   const workspaceReady = onboarded && !showDaemonScreen && !manualConnect
   const drawerSwipe = useMobileDrawer(isMobile && workspaceReady && !popup && !browserOpen, sidebarOpen, setSidebarOpen)
   const sidebar = workspaceReady ? (
@@ -1363,7 +1367,11 @@ function Shell() {
               {/* One frame for the main area, split or not: with a single
                   pane it is just the app's view (no header), and either way
                   it is where a dragged chat can land and split. */}
-              {view === 'teams' ? primaryContent : <SplitArea
+              {view === 'teams' ? (
+                <ViewBoundary key={view} onNewChat={() => openInFocus('new')}>
+                  {primaryContent}
+                </ViewBoundary>
+              ) : <SplitArea
                 layout={layout}
                 setLayout={setLayout}
                 labelFor={paneLabel}
@@ -1543,12 +1551,7 @@ function Shell() {
               ) : popup === 'metrics' ? (
                 <MetricsView />
               ) : (
-                <MobileView
-                  onOpenChat={(id) => {
-                    setPopup(null)
-                    openSession(id)
-                  }}
-                />
+                <MobileView />
               )}
             </ViewPopup>
           )}

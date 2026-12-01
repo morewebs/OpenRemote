@@ -4,6 +4,11 @@ import { readFileSync } from 'node:fs'
 
 const source = (file) => readFileSync(new URL(file, import.meta.url), 'utf8')
 
+test('machine details does not render chat history or open individual chats', () => {
+  const machine = source('./MachineModal.jsx')
+  assert.doesNotMatch(machine, /Chats it runs|sessionRows\.map|onOpenChat/)
+})
+
 test('machine details opens the shared Apps manager on that machine', () => {
   const machine = source('./MachineModal.jsx')
   assert.match(machine, /<HarnessManagerModal\s+initialDeviceId=\{isMe \? null : device\.id\}/)

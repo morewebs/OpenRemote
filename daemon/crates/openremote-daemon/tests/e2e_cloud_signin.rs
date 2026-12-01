@@ -24,8 +24,11 @@ fn config(cloud: &FakeCloud, name: &str) -> CloudConfig {
 async fn browser_sign_in(daemon: &common::TestDaemon) -> (u16, String, String) {
     let started = call(daemon, "POST", "/cloud/signin", None).await;
     assert_eq!(started.status, 200, "{}", started.raw);
-    let url = started.body["authorize_url"].as_str().unwrap().to_string();
-    let page = Http::new().request("GET", &url, &[], None).await.unwrap();
+    finish_browser_sign_in(daemon, started.body["authorize_url"].as_str().unwrap()).await
+}
+
+async fn finish_browser_sign_in(daemon: &common::TestDaemon, url: &str) -> (u16, String, String) {
+    let page = Http::new().request("GET", url, &[], None).await.unwrap();
     assert!(
         page.status == 302 || page.status == 303,
         "authorize redirects"
@@ -53,8 +56,12 @@ async fn a_desktop_signs_in_through_the_browser_and_stays_the_same_device() {
     let (status, html, path) = browser_sign_in(&daemon).await;
     assert_eq!(status, 200, "{html}");
     assert!(html.contains("You're signed in"), "{html}");
-    let view = call(&daemon, "GET", "/cloud", None).await.body;
-    assert_eq!(view["state"], "connecting");
+    // The relay can already be online by the time the callback returns.
+    let view = common::cloud::until("the signed-in desktop is online", || async {
+        let view = call(&daemon, "GET", "/cloud", None).await.body;
+        (view["state"] == "online").then_some(view)
+    })
+    .await;
     assert_eq!(view["account"]["email"], "user@example.test");
     assert_eq!(view["device"]["kind"], "desktop");
     let device_id = view["device"]["id"].as_str().unwrap().to_string();
@@ -307,6 +314,43 @@ async fn a_desktop_mints_an_install_command_for_a_machine() {
     assert!(
         command.contains(&format!("OPENREMOTE_CLOUD_API={}", cloud.api())),
         "a non-default backend rides along: {command}"
+    );
+}
+
+#[tokio::test]
+async fn the_console_can_detect_reauthentication_while_already_online() {
+    let cloud = FakeCloud::start().await;
+    let daemon = start_cloud_daemon(&[], Some(config(&cloud, "desk-reauth"))).await;
+    assert_eq!(browser_sign_in(&daemon).await.0, 200);
+    let online = common::cloud::until("the relay is online before reauthenticating", || async {
+        let view = call(&daemon, "GET", "/cloud", None).await.body;
+        (view["state"] == "online").then_some(view)
+    })
+    .await;
+    let revision = online["sign_in_revision"].as_u64().unwrap();
+    assert_eq!(revision, 1);
+
+    let cancelled = call(&daemon, "POST", "/cloud/signin", None).await;
+    assert_eq!(cancelled.body["sign_in_revision"], revision);
+    let waiting = call(&daemon, "GET", "/cloud", None).await;
+    assert_eq!(waiting.body["state"], "online");
+    assert_eq!(waiting.body["sign_in_revision"], revision);
+    let cancelled = call(&daemon, "POST", "/cloud/signin/cancel", None).await;
+    assert_eq!(cancelled.body["sign_in_revision"], revision);
+
+    let started = call(&daemon, "POST", "/cloud/signin", None).await;
+    assert_eq!(started.body["sign_in_revision"], revision);
+    let url = started.body["authorize_url"].as_str().unwrap();
+    let (status, html, _) = finish_browser_sign_in(&daemon, url).await;
+    assert_eq!(status, 200, "{html}");
+    let renewed = call(&daemon, "GET", "/cloud", None).await;
+    assert_eq!(renewed.body["device"]["id"], online["device"]["id"]);
+    assert_eq!(renewed.body["sign_in_revision"], revision + 1);
+    assert_eq!(
+        call(&daemon, "POST", "/cloud/enrollments", None)
+            .await
+            .status,
+        201
     );
 }
 

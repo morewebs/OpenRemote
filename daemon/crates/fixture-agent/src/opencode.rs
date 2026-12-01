@@ -31,6 +31,7 @@ pub fn main_opencode() {
         scenario,
         subscribers: Mutex::new(Vec::new()),
         pending: Mutex::new(None),
+        model: Mutex::new(Value::Null),
     });
     let listener = match TcpListener::bind(("127.0.0.1", 0)) {
         Ok(l) => l,
@@ -40,7 +41,11 @@ pub fn main_opencode() {
         }
     };
     let port = listener.local_addr().expect("local addr").port();
-    println!("opencode server listening on http://127.0.0.1:{port}");
+    if server.scenario == "images-v2" {
+        println!("server listening on http://127.0.0.1:{port}");
+    } else {
+        println!("opencode server listening on http://127.0.0.1:{port}");
+    }
     let _ = std::io::stdout().flush();
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
@@ -58,6 +63,7 @@ struct Server {
     subscribers: Mutex<Vec<Sender<Value>>>,
     /// A parked turn waiting for its reply: (request kind, answer sender).
     pending: Mutex<Option<(String, Sender<String>)>>,
+    model: Mutex<Value>,
 }
 
 impl Server {
@@ -76,15 +82,46 @@ impl Server {
                         .and_then(Value::as_str)
                         .unwrap_or("ses_fixture_1")
                         .to_string();
+                    if let Some(model) = body.get("model") {
+                        *self.model.lock().unwrap() = model.clone();
+                    }
                     respond_json(&mut stream, 200, json!({"data": {"id": id}}))?;
+                }
+                ("POST", p) if p.ends_with("/model") && self.scenario == "images-v2" => {
+                    *self.model.lock().unwrap() = body["model"].clone();
+                    respond_json(&mut stream, 200, json!({}))?;
                 }
                 ("POST", p) if p.ends_with("/prompt") => {
                     let session = session_of(p);
-                    let text = body
-                        .pointer("/prompt/text")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_string();
+                    let text = if self.scenario == "images-v2" {
+                        std::fs::write("fixture-opencode-input", body.to_string())?;
+                        let model = self.model.lock().unwrap().clone();
+                        // Only the exact provider/model pair can deliver pictures.
+                        // Unpinned chats still exercise the ordinary attachment wire.
+                        if !model.is_null()
+                            && body.get("files").is_some()
+                            && model != json!({"providerID": "fixture", "id": "vendor/vision"})
+                        {
+                            respond_json(
+                                &mut stream,
+                                400,
+                                json!({"message": "model cannot accept this image"}),
+                            )?;
+                            continue;
+                        }
+                        if !model.is_null() {
+                            self.broadcast(json!({
+                                "id": evt(), "type": "session.step.started",
+                                "data": {"sessionID": session, "model": model}
+                            }));
+                        }
+                        body.get("text")
+                    } else {
+                        body.pointer("/prompt/text")
+                    }
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
                     respond_json(
                         &mut stream,
                         200,

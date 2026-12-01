@@ -145,3 +145,7 @@ html[data-reduce-motion] .ds-cta:active {
 .ds-link:hover {
   color: var(--text-1);
 }
+
+.ds-reload {
+  color: var(--text-2);
+}

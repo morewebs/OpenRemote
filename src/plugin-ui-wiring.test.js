@@ -246,5 +246,5 @@ test("a plugin's own openView is recorded in the project the user is in, as the 
   const app = read('App.jsx')
   assert.match(app, /frontProject: \(\) =>\s*frontProject\(sidebarActive, \{ sessions, projects, viewInfo: pluginViewInfo \}\)/)
   const sidebar = read('Sidebar.jsx')
-  assert.match(sidebar, /const contextProject = frontProject\(active, \{ sessions, projects, viewInfo: pluginHost\?\.viewInfo \}\)/)
+  assert.match(sidebar, /const contextProject = frontProject\(active, \{ sessions, projects: localProjects, viewInfo: pluginHost\?\.viewInfo \}\)/)
 })

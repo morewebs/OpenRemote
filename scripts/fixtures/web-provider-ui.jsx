@@ -10,7 +10,7 @@ const peer={
     window.peerRequests.push({machine,url,body})
     if(url.endsWith('/sessions')&&init.method==='POST')return Response.json({id:'web-chat',harness:'claude',status:'idle',executor:machine,workspace:'/fixture'})
     if(url.endsWith('/capabilities'))return Response.json({harnesses:[]})
-    if(url.endsWith('/projects'))return Response.json({projects:[]})
+    if(url.endsWith('/projects'))return Response.json([])
     if(window.rejectPrompt && /\/prompts$/.test(url))return Response.json({error:'Fixture delivery failed'},{status:503})
     return Response.json({ok:true,sessions:[],events:[]})
   },

@@ -9,23 +9,47 @@
 
 // An address in running text, with the punctuation a sentence puts after it
 // taken off: a full stop is part of the sentence, not part of the URL.
-const ADDRESS = /https?:\/\/[^\s"'<>]+/g
+const ADDRESS = /https?:\/\/[^\s"'<>]+/gi
 const TRAILING = /[.,;:!?)\]]+$/
+const LOOPBACK = /(?:^(?:localhost\.?|0\.0\.0\.0|\[::1\]|\[::\])$|^127\.)/i
 
-// The address to open. A login prints more than one (the local server it
-// started is the short one), and the one worth opening is the longest: an
-// authorize URL carries the client, the redirect and the challenge.
-export function addressToOpen(words) {
-  const found = []
+// The callback server the App just started is not the page to open. Prefer
+// authorization or device verification URLs to help links in the transcript.
+function findAddress(words) {
+  let best = null
   for (const line of words ?? []) {
     if (typeof line !== 'string') continue
     for (const match of line.match(ADDRESS) ?? []) {
       const address = match.replace(TRAILING, '')
-      if (address.includes('://')) found.push(address)
+      let url
+      try { url = new URL(address) } catch { continue }
+      if (LOOPBACK.test(url.hostname) || url.username || url.password) continue
+      const oauth = url.searchParams.has('redirect_uri') || url.searchParams.has('code_challenge')
+      const signIn = /\b(?:oauth2?|auth|authorize|device|login|sign-?in|verify|activate)\b/i.test(url.pathname)
+      const instruction = /\b(?:sign[ -]?in|log[ -]?in|authenticate|authorize|verification)\b/i.test(line.replace(ADDRESS, ''))
+      const rank = oauth ? 3 : signIn ? 2 : instruction ? 1 : 0
+      if (!best || rank > best.rank || (rank === best.rank && address.length > best.address.length)) {
+        best = { address, rank }
+      }
     }
   }
-  if (!found.length) return null
-  return found.reduce((longest, address) => (address.length > longest.length ? address : longest))
+  return best
+}
+
+export function addressToOpen(words) {
+  return findAddress(words)?.address ?? null
+}
+
+export function appDeviceCode(words, managed) {
+  for (const [index, raw] of words.entries()) {
+    const line = raw.trim()
+    const prompted = /\b(?:one-time|verification|device|enter)\b.*\bcode\b/i
+    const inline = line.match(/:\s*([A-Z0-9][A-Z0-9-]{5,15})$/)
+    if (inline && prompted.test(line.slice(0, inline.index))) return inline[1]
+    if (/^[A-Z0-9][A-Z0-9-]{5,15}$/.test(line) &&
+      (managed || prompted.test(words[index - 1] ?? ''))) return line
+  }
+  return null
 }
 
 // What a person needs to know before the address: the harness's own aside about
@@ -50,5 +74,8 @@ export function addressLabel(address) {
 // The whole reading: the address, the aside, and every line as it came.
 export function readSignInWords(lines) {
   const words = Array.isArray(lines) ? lines.filter((line) => typeof line === 'string') : []
-  return { address: addressToOpen(words), aside: asideAbout(words), words }
+  const found = findAddress(words)
+  const address = found?.address ?? null
+  const autoAddress = found?.rank > 0 && /^https:\/\//i.test(address) ? address : null
+  return { address, autoAddress, aside: asideAbout(words), words }
 }

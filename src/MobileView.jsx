@@ -32,7 +32,7 @@ function CheckingPhones() {
   return <LoadingIndicator label="Loading Cloud phones" size="small" />
 }
 
-export default function MobileView({ onOpenChat }) {
+export default function MobileView() {
   const privacy = usePrivacyMode()
   const { devices, devicesAnswered, thisDevice, cloud, connection } = useConsole()
   const [openId, setOpenId] = useState(null)
@@ -104,7 +104,7 @@ export default function MobileView({ onOpenChat }) {
       </div>
 
       {open && (
-        <MachineModal device={open} onOpenChat={onOpenChat} onClose={() => setOpenId(null)} />
+        <MachineModal device={open} onClose={() => setOpenId(null)} />
       )}
     </div>
   )

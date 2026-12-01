@@ -244,6 +244,15 @@ export function sameDaemon(current, url, token) {
   return current.url === normaliseUrl(url) && current.token === token
 }
 
+// Navigation consumes these lists in the shell itself. Reject a bad reply so
+// the boot/poll code treats it as a failed read and keeps the last good list.
+function navigationList(rows, label) {
+  if (!Array.isArray(rows) || rows.some((row) => typeof row?.id !== 'string' || !row.id)) {
+    throw new Error(`The background service returned an invalid ${label} list`)
+  }
+  return rows
+}
+
 export class DaemonApi {
   // `prefix` points every call at another of the user's devices, through
   // this daemon (`/devices/<id>`): the same API, answered over there.
@@ -366,8 +375,8 @@ export class DaemonApi {
     return this.call('GET', '/capabilities')
   }
 
-  sessions() {
-    return this.call('GET', '/sessions')
+  async sessions() {
+    return navigationList(await this.call('GET', '/sessions'), 'chat')
   }
 
   session(id) {
@@ -452,8 +461,15 @@ export class DaemonApi {
     return this.call('DELETE', `/cloud/devices/${seg(id)}?request_id=${encodeURIComponent(newRequestId())}`, null, { timeoutMs: CLOUD_TIMEOUT_MS })
   }
 
-  createEnrollment() {
-    return this.call('POST', '/cloud/enrollments', { request_id: newRequestId() }, { timeoutMs: CLOUD_TIMEOUT_MS })
+  async createEnrollment() {
+    try {
+      return await this.call('POST', '/cloud/enrollments', { request_id: newRequestId() }, { timeoutMs: CLOUD_TIMEOUT_MS })
+    } catch (error) {
+      // The Cloud route returns a JSON error if the account token fails.
+      // Daemon authentication fails earlier, with a plain 401 instead.
+      if (error?.status === 401 && error.message !== 'HTTP 401') error.code = 'cloud_sign_in_required'
+      throw error
+    }
   }
 
   /** The subfolders of `path` (default: home) on the device this aims at.
@@ -936,8 +952,12 @@ export class DaemonApi {
   // ---- projects ----
 
   /** The registered projects, daemon-side (the same list every surface reads). */
-  projects() {
-    return this.call('GET', '/projects')
+  async projects({ signal = null } = {}) {
+    const rows = navigationList(await this.call('GET', '/projects', null, { signal }), 'project')
+    if (rows.some(row => !Array.isArray(row.folders) || row.folders.some(folder => typeof folder !== 'string'))) {
+      throw new Error('The background service returned invalid project folders')
+    }
+    return rows
   }
 
   /** Register a folder as a project. One folder this release; the array is
@@ -1091,8 +1111,8 @@ export class DaemonApi {
     })
   }
 
-  signInView(harnessId) {
-    return this.call('GET', `/harnesses/${seg(harnessId)}/signin`)
+  signInView(harnessId, signal) {
+    return this.call('GET', `/harnesses/${seg(harnessId)}/signin`, null, { signal })
   }
 
   signInInput(harnessId, text) {

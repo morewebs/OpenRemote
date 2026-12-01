@@ -158,6 +158,12 @@ const ATTEMPT_WINDOW: Duration = Duration::from_secs(12);
 /// account's list must not be closed as too big, so the ceiling is well above
 /// the binary frames it guards.
 const MAX_FRAME: usize = 512 * 1024;
+const RELAY_UPGRADE_TIMEOUT: Duration = Duration::from_secs(15);
+const RELAY_HELLO_TIMEOUT: Duration = Duration::from_secs(15);
+const RELAY_PING_INTERVAL: Duration = Duration::from_secs(25);
+const RELAY_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+const RELAY_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+const RELAY_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long an inbound stream may wait for its END before its slot is
 /// reclaimed. It must outlast the peer's own request timeout (a harness
 /// install may answer slowly) so a live request never loses its slot; the
@@ -1162,9 +1168,8 @@ async fn relay_loop(
 }
 
 /// One relay session: the WebSocket handshake and the connected loop.
-/// Returns whether the session was ever established (the handshake
-/// completed, even if the socket then died at once), so the loop can tell
-/// a drop apart from a handshake that keeps failing, and how it ended.
+/// Returns whether the relay sent its hello, so the loop can tell a drop
+/// apart from a connection that never became usable, and how it ended.
 async fn relay_session(
     cloud: &Arc<Cloud>,
     mesh: &Arc<Mesh>,
@@ -1190,45 +1195,56 @@ async fn relay_session(
         return (false, Ended::Retry);
     };
     // The relay carries sealed frames, and the protocol keeps every one inside
-    // one Noise message, so a 128 KiB ceiling costs nothing legitimate and
-    // stops a relay (or anything in its place) from making this process
-    // allocate a 64 MiB message first.
+    // one Noise message. Bound the WebSocket reader instead of allowing the
+    // default 64 MiB allocation.
     let ws_config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
         .max_message_size(Some(MAX_FRAME));
-    let ws =
-        match tokio_tungstenite::client_async_with_config(request, stream, Some(ws_config)).await {
-            Ok((ws, _)) => ws,
-            Err(tokio_tungstenite::tungstenite::Error::Http(response)) => {
-                return match response.status().as_u16() {
-                    401 => {
-                        cloud.set_phase(Phase::Relink, Some(crate::SIGN_IN_AGAIN.into()));
-                        (false, Ended::Stop)
-                    }
-                    410 => {
-                        cloud.removed(&*mesh.host);
-                        (false, Ended::Stop)
-                    }
-                    _ => (false, Ended::Retry),
-                };
-            }
-            Err(_) => return (false, Ended::Retry),
-        };
+    let ws = match tokio::time::timeout(
+        RELAY_UPGRADE_TIMEOUT,
+        tokio_tungstenite::client_async_with_config(request, stream, Some(ws_config)),
+    )
+    .await
+    {
+        Ok(Ok((ws, _))) => ws,
+        Ok(Err(tokio_tungstenite::tungstenite::Error::Http(response))) => {
+            return match response.status().as_u16() {
+                401 => {
+                    cloud.set_phase(Phase::Relink, Some(crate::SIGN_IN_AGAIN.into()));
+                    (false, Ended::Stop)
+                }
+                410 => {
+                    cloud.removed(&*mesh.host);
+                    (false, Ended::Stop)
+                }
+                _ => (false, Ended::Retry),
+            };
+        }
+        _ => return (false, Ended::Retry),
+    };
     let (mut sink, mut stream) = ws.split();
-    let mut ping = tokio::time::interval(Duration::from_secs(25));
-    ping.tick().await;
+    let now = tokio::time::Instant::now();
+    let mut ping = tokio::time::interval_at(now + RELAY_PING_INTERVAL, RELAY_PING_INTERVAL);
+    ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut established = false;
+    let mut receive_by = now + RELAY_HELLO_TIMEOUT;
     // Set by a wake: the relay must answer the probe ping by then.
     let mut probe: Option<tokio::time::Instant> = None;
     loop {
-        let quiet = probe.map_or(Duration::from_secs(60), |by| {
-            by.saturating_duration_since(tokio::time::Instant::now())
-        });
-        tokio::select! {
-            incoming = tokio::time::timeout(quiet, stream.next()) => {
+        // A successful write can just mean TCP queued a packet locally.
+        // Only receiving a frame can extend the idle deadline.
+        let deadline =
+            |probe: Option<tokio::time::Instant>| receive_by.min(probe.unwrap_or(receive_by));
+        let outbound = tokio::select! {
+            _ = tokio::time::sleep_until(deadline(probe)) => return (established, Ended::Retry),
+            incoming = stream.next() => {
                 let message = match incoming {
-                    Ok(Some(Ok(m))) => m,
-                    _ => return (true, Ended::Retry),
+                    Some(Ok(m)) => m,
+                    _ => return (established, Ended::Retry),
                 };
                 probe = None;
+                if established {
+                    receive_by = tokio::time::Instant::now() + RELAY_IDLE_TIMEOUT;
+                }
                 match message {
                     Message::Binary(data) if data.len() > 16 => {
                         let mut id = [0u8; 16];
@@ -1239,6 +1255,8 @@ async fn relay_session(
                         let control: Value = serde_json::from_str(text.as_str()).unwrap_or(Value::Null);
                         match control["type"].as_str() {
                             Some("hello") => {
+                                established = true;
+                                receive_by = tokio::time::Instant::now() + RELAY_IDLE_TIMEOUT;
                                 let online: Vec<DeviceId> = control["online"]
                                     .as_array()
                                     .into_iter()
@@ -1275,42 +1293,42 @@ async fn relay_session(
                         return match code {
                             Some(4003) => {
                                 cloud.removed(&*mesh.host);
-                                (true, Ended::Stop)
+                                (established, Ended::Stop)
                             }
                             Some(4001) => {
                                 cloud.set_phase(Phase::Offline, Some("this device connected from somewhere else".into()));
-                                (true, Ended::Stop)
+                                (established, Ended::Stop)
                             }
-                            _ => (true, Ended::Retry),
+                            _ => (established, Ended::Retry),
                         };
                     }
                     _ => {}
                 }
+                continue;
             }
-            outgoing = out_rx.recv() => {
+            outgoing = out_rx.recv(), if established => {
                 let Some((to, payload)) = outgoing else {
                     // Nobody can send any more: this daemon is closing the run
                     // (sign-out, leave, shutdown), so the phase is the caller's
                     // to write and this loop must not report a drop it caused.
-                    return (true, Ended::Closed);
+                    return (established, Ended::Closed);
                 };
                 let mut frame = to.to_bytes().to_vec();
                 frame.extend_from_slice(&payload);
-                if sink.send(Message::Binary(frame.into())).await.is_err() {
-                    return (true, Ended::Retry);
-                }
+                Message::Binary(frame.into())
             }
-            _ = ping.tick() => {
-                if sink.send(Message::Ping(Default::default())).await.is_err() {
-                    return (true, Ended::Retry);
-                }
-            }
+            _ = ping.tick() => Message::Ping(Default::default()),
             _ = mesh.wake.notified() => {
-                if sink.send(Message::Ping(Default::default())).await.is_err() {
-                    return (true, Ended::Retry);
-                }
-                probe.get_or_insert(tokio::time::Instant::now() + Duration::from_secs(10));
+                probe.get_or_insert(tokio::time::Instant::now() + RELAY_PROBE_TIMEOUT);
+                Message::Ping(Default::default())
             }
+        };
+        let write_by = deadline(probe).min(tokio::time::Instant::now() + RELAY_WRITE_TIMEOUT);
+        if !matches!(
+            tokio::time::timeout_at(write_by, sink.send(outbound)).await,
+            Ok(Ok(()))
+        ) {
+            return (established, Ended::Retry);
         }
     }
 }
@@ -1368,6 +1386,93 @@ mod tests {
             wake: Notify::new(),
         };
         (mesh, rx, dir)
+    }
+
+    async fn relay_fixture() -> (
+        tokio::net::TcpListener,
+        Arc<Cloud>,
+        tokio::task::JoinHandle<(bool, Ended)>,
+    ) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (mesh, mut out, dir) = mesh_over(Arc::new(Nop));
+        let config = crate::CloudConfig {
+            api_base: format!("http://{}", listener.local_addr().unwrap()),
+            ..crate::CloudConfig::from_env()
+        };
+        let cloud = Cloud::open(config, &dir);
+        std::fs::remove_dir_all(dir).unwrap();
+        let session = tokio::spawn({
+            let cloud = Arc::clone(&cloud);
+            async move { relay_session(&cloud, &Arc::new(mesh), "test", &mut out).await }
+        });
+        (listener, cloud, session)
+    }
+
+    #[tokio::test]
+    async fn outgoing_pings_do_not_hide_a_silent_relay() {
+        use tokio::io::AsyncReadExt;
+
+        let (listener, cloud, mut session) = relay_fixture().await;
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+        ws.send(Message::Text(r#"{"type":"hello","online":[]}"#.into()))
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while cloud.phase_and_error().0 != Phase::Online {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the relay was online before the silent drop");
+
+        // Keep TCP open and observe the client's empty masked pings, but
+        // don't let the WebSocket server answer any of them.
+        let mut blackhole = ws.into_inner();
+        tokio::time::pause();
+        for _ in 0..2 {
+            tokio::time::advance(Duration::from_secs(25)).await;
+            let mut ping = [0; 6];
+            tokio::time::timeout(Duration::from_secs(1), blackhole.read_exact(&mut ping))
+                .await
+                .expect("the periodic ping was sent")
+                .unwrap();
+            assert_eq!(ping[0], 0x89);
+        }
+        tokio::time::advance(Duration::from_secs(11)).await;
+        let outcome = tokio::time::timeout(Duration::from_secs(1), &mut session)
+            .await
+            .expect("a silent relay must be dropped even while outgoing pings succeed")
+            .unwrap();
+        assert!(matches!(outcome, (true, Ended::Retry)));
+    }
+
+    #[tokio::test]
+    async fn a_stalled_websocket_upgrade_can_be_retried() {
+        let (listener, _cloud, mut session) = relay_fixture().await;
+        let (_held_open, _) = listener.accept().await.unwrap();
+        tokio::time::pause();
+        let outcome = tokio::time::timeout(Duration::from_secs(16), &mut session)
+            .await
+            .expect("an accepted TCP connection must not stall the WebSocket upgrade forever")
+            .unwrap();
+        assert!(matches!(outcome, (false, Ended::Retry)));
+    }
+
+    #[tokio::test]
+    async fn a_websocket_without_relay_hello_is_not_a_usable_connection() {
+        let (listener, cloud, mut session) = relay_fixture().await;
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+        ws.send(Message::Pong(Default::default())).await.unwrap();
+        // The server completed its upgrade, but the client may not have
+        // read the response yet. Don't advance past that real socket I/O.
+        let outcome = tokio::time::timeout(Duration::from_secs(20), &mut session)
+            .await
+            .expect("WebSocket traffic is not a substitute for the relay hello")
+            .unwrap();
+        assert!(matches!(outcome, (false, Ended::Retry)));
+        assert_ne!(cloud.phase_and_error().0, Phase::Online);
     }
 
     /// A listed, online peer with a real key: the state the link code finds

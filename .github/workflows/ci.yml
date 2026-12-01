@@ -50,6 +50,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: the workspace survives daemon and React faults
+        if: runner.os == 'Linux'
+        run: node scripts/ui-resilience-smoke.mjs "$(command -v google-chrome)"
       # The capability scope is what keeps the app's own commands, and the
       # daemon token behind `daemon_info`, out of the browser's tabs. It is
       # one JSON line, so it is asserted rather than trusted to review.

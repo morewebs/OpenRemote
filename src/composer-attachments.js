@@ -24,7 +24,7 @@ export const REMOTE_BYTES = 3_800_000
 // The apps that read pictures, for a chat whose app this computer does not
 // list (one running on another machine); the daemon's own
 // `honors.attachments` decides wherever the row is known.
-const PICTURE_APPS = new Set(['claude', 'codex', 'pi'])
+const PICTURE_APPS = new Set(['claude', 'codex', 'pi', 'opencode'])
 // A picture drawn smaller keeps at most this long side (what Claude reads
 // in full; larger is scaled down on its side anyway).
 const LONG_SIDE = 2576
@@ -66,6 +66,7 @@ export const TOO_MANY = `A message can carry ${MAX_IMAGES} pictures at most.`
 export const TOO_BIG = 'A picture is over 5 MB - remove it or attach a smaller one.'
 export const TOO_BIG_REMOTE =
   'Pictures for a chat on another device can add up to about 3.8 MB in one message - remove some, or send them one at a time.'
+const UNREADABLE = 'An attachment could not be read. Retry or remove it before sending.'
 
 /**
  * What a composer sends: `{ text, attachments, error }`. The typed words
@@ -85,7 +86,7 @@ export function outgoing(text, items, { images = true, app = 'This app', remote 
       continue
     }
     if (item.status === 'error') {
-      preparationError = 'An attachment could not be read. Retry or remove it before sending.'
+      preparationError = UNREADABLE
       continue
     }
     if (item.kind === 'document') {
@@ -97,7 +98,11 @@ export function outgoing(text, items, { images = true, app = 'This app', remote 
     } else if (item.kind === 'image') {
       pictures += 1
       const parts = dataUrlParts(item.dataUrl)
-      if (parts) sent.push({ kind: 'image', mime: parts.mime, data: parts.data })
+      if (parts?.data && IMAGE_TYPES.includes(parts.mime)) {
+        sent.push({ kind: 'image', mime: parts.mime, data: parts.data })
+      } else {
+        preparationError = UNREADABLE
+      }
     }
   }
   const words = [String(text ?? '').trim(), ...blocks].filter(Boolean).join('\n\n')
@@ -128,7 +133,15 @@ const isImage = (file) => typeof file?.type === 'string' && file.type.startsWith
 
 /** The pictures a paste carries; empty when it carries none (text pastes go on as text). */
 export function pastedPictures(event) {
-  return [...(event?.clipboardData?.files ?? [])].filter(isImage)
+  const clipboard = event?.clipboardData
+  const files = [...(clipboard?.files ?? [])].filter(isImage)
+  // Some clipboard sources expose screenshots only as data transfer items.
+  // The lists can also describe the same file, so don't concatenate them.
+  if (files.length) return files
+  return [...(clipboard?.items ?? [])]
+    .filter((item) => item.kind === 'file' && isImage(item))
+    .map((item) => item.getAsFile())
+    .filter(isImage)
 }
 
 /** Whether a paste carries words too (a copy from a document or a page

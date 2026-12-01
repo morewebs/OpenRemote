@@ -4,8 +4,7 @@
 // that has not answered is silence, not a claim, and this file pins that the
 // flag exists in one place, that the three consumers wait for it, and that the
 // remove-a-device hint says what actually happens tonight (the chats stay on
-// that machine until they are deleted there) with the count the modal already
-// shows two rows above.
+// that machine until they are deleted there) with a count.
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -80,14 +79,10 @@ test('removing a device says the chats stay on it, and how many are at stake', (
   // until they are deleted there. Nothing is "deleted on every device" here.
   assert.match(modal, /leaves your Cloud\. Its copies of synced chats stay on it until they are deleted there\./)
   assert.match(modal, /const chatCount = \(n\) => `\$\{n\} synced \$\{n === 1 \? 'chat' : 'chats'\}`/)
-  // The rows a device runs carry the local's own name, `sessionRows`, and not a
-  // `chats`: a local named like one of the console's own lists is how the palette
-  // lost its Rules group on 2026-10-28, by shadowing the list a predicate read.
-  assert.match(modal, /chatCount\(sessionRows\.length\)/)
-  assert.doesNotMatch(modal, /const chats = /, 'no local named like a console list')
-  assert.match(modal, /const syncedCopies = \(sessions \?\? \[\]\)\.filter\(\(s\) => s\.executor\)\.length/)
+  assert.match(modal, /if \(confirmRemove\) \{\s*for \(const \{ executor \} of sessions \?\? \[\]\) \{\s*if \(isMe \? executor : executor === device\.id\) affectedChats\+\+/)
+  assert.match(modal, /Its \{chatCount\(affectedChats\)\} stay on it/)
   // Leaving Cloud deletes the copies here, and the hint names how many.
-  assert.match(modal, /deletes its \$\{chatCount\(syncedCopies\)\} here/)
+  assert.match(modal, /deletes its \$\{chatCount\(affectedChats\)\} here/)
   assert.doesNotMatch(
     modal,
     /deletes its copies of synced chats the next time it connects/,

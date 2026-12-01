@@ -504,9 +504,81 @@ html[data-reduce-motion] .nc-effort-slider.is-fast .nc-effort-fill {
 .nc-below {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 14px;
-  margin-left: 16px;
+  min-width: 0;
+  gap: 4px;
+  margin: 5px 8px 0;
+}
+
+.nc-below .nc-device {
+  min-width: 0;
+  max-width: 55%;
+}
+
+.nc-below .nc-device:first-child {
+  max-width: 45%;
+}
+
+.nc-below .nc-meta {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 32px;
+  gap: 7px;
+  padding: 0 8px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.nc-below .nc-meta:is(:hover, [aria-expanded='true']):not(.nc-context-static) {
+  color: var(--text-1);
+  background: var(--bg-hover);
+}
+
+.nc-below button.nc-meta:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.nc-below .nc-context-static:hover {
+  background: none;
+}
+
+.nc-context-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nc-below svg,
+.nc-destination-mark {
+  flex: none;
+}
+
+.nc-below .nc-destination-mark {
+  color: currentColor;
+}
+
+.nc-project-inset {
+  stroke: var(--accent);
+}
+
+.nc-computer-lamp[data-status='online'] {
+  fill: var(--green);
+  stroke: none;
+}
+
+.nc-computer-lamp[data-status='offline'] {
+  stroke: currentColor;
+  stroke-width: 1;
+}
+
+.nc-computer-lamp[data-status='waiting'] {
+  stroke: var(--accent);
+}
+
+.nc-below .nc-context-caret {
+  color: currentColor;
+  opacity: .7;
 }
 
 .nc-app-account {
@@ -1062,41 +1134,13 @@ html[data-reduce-motion] .nc-effort-speck {
 }
 
 .is-phone .nc-below {
-  flex-direction: row-reverse;
-  justify-content: flex-end;
-  min-width: 0;
-  gap: 4px;
   margin: 0;
 }
 
-.is-phone .nc-device {
-  min-width: 0;
-  max-width: 58%;
-}
-
-.is-phone .nc-device:first-child {
-  max-width: 42%;
-}
-
 .is-phone .nc-below .nc-meta {
-  min-width: 0;
   min-height: 44px;
-  padding: 0 8px;
   font-size: 13px;
-  color: var(--text-2);
   text-align: left;
-  overflow-wrap: anywhere;
-}
-
-.is-phone .nc-below .nc-meta > span:not(.nc-dev-dot) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.is-phone .nc-below svg,
-.is-phone .nc-dev-dot {
-  flex: none;
 }
 
 .is-phone[data-home-state='no-machine'] .nc-below,
@@ -1108,9 +1152,7 @@ html[data-reduce-motion] .nc-effort-speck {
   display: none;
 }
 
-.is-phone[data-home-state='offline'] .nc-device,
-.is-phone[data-home-state='unreachable'] .nc-device,
-.is-phone[data-home-state='loading'] .nc-device {
+.is-phone:is([data-home-state='offline'], [data-home-state='unreachable'], [data-home-state='loading']) .nc-below .nc-device:last-child {
   max-width: 100%;
 }
 
@@ -1444,26 +1486,7 @@ html[data-reduce-motion] .nc-effort-speck {
   }
 
   .split-area.is-split .nc-below {
-    flex-wrap: wrap;
-    gap: 4px 8px;
-    margin: 8px 0 0;
-  }
-
-  .split-area.is-split .nc-device {
-    min-width: 0;
-    max-width: 100%;
-  }
-
-  .split-area.is-split .nc-below .nc-meta {
-    min-width: 0;
-    max-width: 100%;
-  }
-
-  .split-area.is-split .nc-below .nc-meta > span:not(.nc-dev-dot) {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    margin-inline: 0;
   }
 
   .split-area.is-split .nc-auth {

@@ -112,6 +112,7 @@ struct Inner {
     identity: Option<Identity>,
     credentials: Credentials,
     pending: Vec<Pending>,
+    sign_in_revision: u64,
     phase: Phase,
     error: Option<String>,
 }
@@ -198,6 +199,7 @@ impl Cloud {
                 identity: identity.value(),
                 credentials: credentials.value().unwrap_or_default(),
                 pending: Vec::new(),
+                sign_in_revision: 0,
                 phase,
                 error: error.map(str::to_string),
             }),
@@ -234,6 +236,7 @@ impl Cloud {
             .filter(|_| inner.credentials.device_credential.is_some());
         json!({
             "state": inner.phase,
+            "sign_in_revision": inner.sign_in_revision,
             "error": inner.error,
             "account": inner.credentials.account,
             "device": device.map(|identity| json!({
@@ -262,7 +265,9 @@ impl Cloud {
     /// Starts a sign-in: the URL to open in the system browser. The code
     /// comes back to this daemon at `/cloud/callback` on `port`, or through
     /// the configured redirect (the app passes it on to that same route).
-    pub fn begin_signin(&self, port: u16) -> String {
+    /// Return the current successful sign-in revision alongside the URL so
+    /// the console can detect completion even if the relay is already online.
+    pub fn begin_signin(&self, port: u16) -> (String, u64) {
         let pkce = oauth::Pkce::new();
         let state = oauth::new_state();
         let redirect_uri = self
@@ -297,7 +302,7 @@ impl Cloud {
         ) {
             inner.phase = Phase::SigningIn;
         }
-        url
+        (url, inner.sign_in_revision)
     }
 
     pub fn cancel_signin(&self) {
@@ -333,6 +338,7 @@ impl Cloud {
             Ok(_) => {
                 // The account is in; every other tab's flow is spent.
                 inner.pending.clear();
+                inner.sign_in_revision += 1;
                 inner.phase = Phase::Connecting;
                 inner.error = None;
             }
@@ -1302,8 +1308,8 @@ mod tests {
                 .expect("a state on the authorize url")
                 .to_string()
         };
-        let first = state_of(&cloud.begin_signin(52882));
-        let second = state_of(&cloud.begin_signin(52882));
+        let first = state_of(&cloud.begin_signin(52882).0);
+        let second = state_of(&cloud.begin_signin(52882).0);
         assert_ne!(first, second, "each tab carries its own state");
         assert_eq!(cloud.inner().pending.len(), 2, "both flows are live");
 
@@ -1342,7 +1348,7 @@ mod tests {
         let dir = scratch_dir();
         let config = test_config(&base);
         let cloud = Cloud::open(config.clone(), &dir);
-        let state = state_of(&cloud.begin_signin(52882));
+        let state = state_of(&cloud.begin_signin(52882).0);
         let signed_in = cloud.finish_signin("test-code", &state).await.unwrap();
         assert_eq!(cloud.phase(), Phase::Connecting);
 
@@ -1510,7 +1516,7 @@ mod tests {
         let cloud = Cloud::open(test_config(&base), &dir);
         assert_eq!(cloud.phase(), Phase::Relink, "the open-time check");
 
-        let state = state_of(&cloud.begin_signin(52882));
+        let state = state_of(&cloud.begin_signin(52882).0);
         let error = cloud.finish_signin("a code", &state).await.err();
         let error = error.expect("a damaged identity cannot be signed in over");
         assert_eq!(
@@ -1563,7 +1569,7 @@ mod tests {
         });
         damage(&dir, "identity.json", broken.to_string().as_bytes());
 
-        let state = state_of(&cloud.begin_signin(52882));
+        let state = state_of(&cloud.begin_signin(52882).0);
         let error = cloud.finish_signin("a code", &state).await.err();
         let error = error.expect("a key that cannot be read cannot be signed in with");
         assert_eq!(

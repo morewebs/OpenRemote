@@ -1,276 +1,273 @@
-import { useEffect, useRef, useState } from 'react'
-import { ArrowSquareOut, Copy, X } from '@phosphor-icons/react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { ArrowClockwise, ArrowSquareOut, CaretDown, Check, Copy, Globe, X } from '@phosphor-icons/react'
 import { useConsole } from './state/console.jsx'
-import './signin.css'
 import { useBack } from './use-back.js'
 import { useDialog } from './dialog-focus.js'
 import { errorCopy } from './error-copy.js'
-import { addressLabel, readSignInWords } from './signin-words.js'
+import { addressLabel, appDeviceCode, readSignInWords } from './signin-words.js'
 import { harnessName } from './harness-names.js'
+import { HarnessMark } from './brand-marks.jsx'
 import { relayAppAccountSignIn } from './app-accounts.js'
+import { openAppSignInPage } from './app-signin.js'
+import './signin.css'
 
-// The harness's own sign-in, relayed. The daemon runs the CLI's own
-// login command on the machine; the CLI's words stream in here (the
-// browser URL it opened, the code it wants pasted), and the human's
-// answers ride back through the same relay. The words are the CLI's -
-// never ours.
-//
-// A login prints a wall: a notice, an authorize address hundreds of characters
-// long, sometimes an aside about headless machines. The sheet leads with the one
-// thing a person acts on - open that address - and keeps every word the harness
-// said behind a press, verbatim, for the times the reading and the words
-// disagree.
-export default function SignInModal({ harnessId, onDone, deviceId = null, accountId = null, accountLabel = null, machineName = null }) {
-  useBack(true, onDone)
+export default function SignInModal(props) {
+  const [attempt, setAttempt] = useState(0)
+  return <SignInAttempt
+    key={JSON.stringify([props.harnessId, props.deviceId, props.accountId, attempt])}
+    {...props}
+    onRetry={() => setAttempt((n) => n + 1)}
+  />
+}
+
+function SignInAttempt({ harnessId, onDone, onRetry, deviceId = null, accountId = null, accountLabel = null, machineName = null }) {
   const { apiFor, devices, signIn, feedSignIn, stopSignIn } = useConsole()
+  const titleId = useId()
+  const descriptionId = useId()
+  const transcriptId = useId()
   const panelRef = useRef(null)
   const relayRef = useRef(null)
+  const autoOpened = useRef(false)
+  const openRequest = useRef(0)
+  const transcriptRef = useRef(null)
   const [view, setView] = useState(null)
   const [error, setError] = useState(null)
+  const [actionError, setActionError] = useState(null)
   const [answer, setAnswer] = useState('')
-  const [closing, setClosing] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
   const [stopping, setStopping] = useState(false)
-  const [openError, setOpenError] = useState(null)
-  const [copied, setCopied] = useState(null)
-  // null means nobody has pressed yet: the words start open when there is no
-  // address to act on (then the words are all there is) and folded when there
-  // is one (then the button is the screen).
-  const [showWords, setShowWords] = useState(null)
-  const transcriptRef = useRef(null)
+  const [browser, setBrowser] = useState(null)
+  const [copy, setCopy] = useState({})
+  const [showWords, setShowWords] = useState(false)
+  const copyRequest = useRef({})
 
-  // One relay per modal: it starts the login and polls the beats until
-  // the CLI exits. The modal closing does not stop a login the human may
-  // still be finishing in the browser - the daemon's run continues - but
-  // it does stop the poll reading it: nothing should keep requesting a
-  // view nobody renders (a cancelled modal's error is silence, not a
-  // banner).
   useEffect(() => {
     let cancelled = false
-    const onBeat = (beat) => { if (!cancelled) setView(beat) }
-    const relay = accountId
-      ? relayAppAccountSignIn(apiFor(deviceId), harnessId, accountId, onBeat)
-      : signIn(harnessId, { onBeat, deviceId })
-    relayRef.current = relay
-    relay.promise.catch((err) => {
+    // React can discard an effect before it ever paints. Don't start that
+    // login, and never let a cancelled relay update a later attempt.
+    Promise.resolve().then(() => {
+      if (cancelled) return
+      const onBeat = (beat) => { if (!cancelled) setView(beat) }
+      const relay = accountId
+        ? relayAppAccountSignIn(apiFor(deviceId), harnessId, accountId, onBeat)
+        : signIn(harnessId, { onBeat, deviceId })
+      relayRef.current = relay
+      return relay.promise
+    }).catch((err) => {
       if (!cancelled && !err?.cancelled) setError(errorCopy(err))
     })
     return () => {
       cancelled = true
-      relay.cancel()
+      relayRef.current?.cancel()
       relayRef.current = null
     }
+    // A login belongs to the attempt, not the current provider render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [harnessId, deviceId, accountId])
 
-  // The transcript follows its own tail - the newest word is on screen.
   useEffect(() => {
-    transcriptRef.current?.scrollTo({ top: transcriptRef.current.scrollHeight })
-  }, [view?.lines?.length])
+    if (showWords) transcriptRef.current?.scrollTo({ top: transcriptRef.current.scrollHeight })
+  }, [showWords, view?.lines?.length])
 
-  const settled = view?.done ?? null
-  const running = view ? !view.done : true
+  const name = harnessName(harnessId)
+  const settled = view?.done
+  const ended = !!(settled || error)
   const read = readSignInWords(view?.lines)
-  const wordsOpen = showWords ?? !read.address
-  const deviceCode = accountId ? read.words.find((line) => /^[A-Z0-9][A-Z0-9-]{5,15}$/.test(line)) : null
-  const where = machineName ?? devices?.find((device) => device.id === deviceId)?.name ?? 'This computer'
+  const address = ended || stopping ? null : read.address
+  const autoAddress = address && read.autoAddress
+  const deviceCode = address ? appDeviceCode(read.words, !!accountId) : null
+  const where = machineName ?? devices?.find((device) => device.id === deviceId)?.name
+  const expired = !settled?.ok && /timed out|expir/i.test(settled?.text ?? '')
+  const stopped = settled?.text === 'stopped'
+  const needsAnswer = !ended && !accountId && !deviceCode && !!view &&
+    (read.words.some((line) => /\b(?:paste|enter)\b.*\bcode\b/i.test(line)) || (harnessId === 'claude' && !!address))
 
-  // Opening the address in the person's own browser: the one the CLI already
-  // tried to open, offered again for the case where it did not, and the system
-  // browser because that is where their sign-in already lives (a passkey, a
-  // session that outlived this window).
-  const openAddress = async () => {
-    setOpenError(null)
-    try {
-      const { invoke } = await import('@tauri-apps/api/core')
-      await invoke('browser_open_external', { url: read.address })
-    } catch {
-      setOpenError('The browser did not open. Copy the link and open it yourself.')
+  const openAddress = async (target) => {
+    const request = ++openRequest.current
+    setBrowser({ address: target, status: 'opening' })
+    let opened = false
+    try { opened = await openAppSignInPage(target) } catch { /* Leave the manual options available. */ }
+    if (openRequest.current === request) {
+      setBrowser({ address: target, status: opened ? 'opened' : 'blocked' })
     }
   }
 
-  const copyValue = async (value) => {
-    setCopied(null)
+  useEffect(() => {
+    if (!autoAddress || autoOpened.current) return
+    autoOpened.current = true
+    void openAddress(autoAddress)
+  }, [autoAddress])
+
+  const copyValue = async (kind, value) => {
+    const request = Symbol()
+    copyRequest.current[kind] = request
+    let ok = false
     try {
       await navigator.clipboard.writeText(value)
-      setCopied('copied')
-    } catch {
-      // The clipboard is a permission, and a refusal is the person's to see.
-      setCopied('refused')
+      ok = true
+    } catch { /* Show the original value for manual copying. */ }
+    if (copyRequest.current[kind] === request) {
+      setCopy((current) => ({ ...current, [kind]: { value, ok } }))
     }
   }
 
-  const submit = async () => {
-    if (!answer.trim()) return
+  const submit = async (event) => {
+    event.preventDefault()
+    if (!answer.trim() || submitting) return
+    setSubmitting(true)
+    setActionError(null)
     try {
       await feedSignIn(harnessId, answer.trim(), deviceId)
       setAnswer('')
     } catch (err) {
-      setError(errorCopy(err))
+      setActionError(errorCopy(err))
+    } finally {
+      setSubmitting(false)
     }
   }
 
-  const close = () => {
-    setClosing(true)
-    // Closing a running relay stops it - an abandoned browser flow
-    // should not block the next attempt.
-    if (!accountId && running && !stopping) {
-      setStopping(true)
-      stopSignIn(harnessId, deviceId).catch(() => {})
+  const stop = () => accountId ? relayRef.current?.stop() : stopSignIn(harnessId, deviceId)
+  const stopAttempt = async () => {
+    setStopping(true)
+    setActionError(null)
+    try {
+      await stop()
+    } catch (err) {
+      setActionError(errorCopy(err))
+    } finally {
+      setStopping(false)
     }
+  }
+  const close = () => {
+    if (!ended && !stopping && !accountId && relayRef.current) stop().catch(() => {})
     onDone()
   }
 
-  // The sign-in sheet had no Esc at all before the dialog plumbing: it held
-  // no layer and answered no key, so the only ways out were its own buttons.
-  // Esc now closes it through the same guarded close the X uses.
+  useBack(true, close)
   useDialog(panelRef, close)
 
+  const title = settled?.ok ? `Signed in to ${name}`
+    : expired ? 'Sign-in link expired'
+      : stopped ? 'Sign-in stopped'
+        : ended ? `Couldn't sign in to ${name}` : `Sign in to ${name}`
+  const description = expired ? 'Start a new attempt to get a fresh link.'
+    : settled?.ok ? 'You can return to OpenRemote.'
+      : stopped ? 'You can start a new sign-in whenever you’re ready.'
+        : ended ? (error || 'The App ended this attempt. Try again, or check the sign-in details.')
+          : stopping ? 'Stopping this sign-in attempt.'
+            : address ? deviceCode ? 'Enter the code below on the sign-in page.'
+              : needsAnswer ? 'Sign in in your browser, then paste the authorization code here.'
+                : 'Finish signing in in your browser, then return here.'
+              : 'Waiting for the App to provide a sign-in link.'
+  const browserStatus = browser?.address === address ? browser?.status : null
+  const browserMessage = browserStatus === 'opened' ? 'Opened in your browser'
+    : browserStatus === 'opening' ? 'Opening your browser…'
+      : browserStatus === 'blocked' ? 'Couldn’t open the browser. Try again or copy the link.'
+        : 'Open the page or copy the link.'
+  const linkCopy = copy.link?.value === address ? copy.link : null
+  const codeCopied = copy.code?.value === deviceCode && copy.code?.ok
+
   return (
-    <div
-      className="si-backdrop"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && (settled || error)) close()
-      }}
-    >
-      <div className="si-modal" ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`Sign in to ${harnessName(harnessId)}`}>
-        <div className="si-head">
-          <h2 className="si-title">Sign in to {harnessName(harnessId)}</h2>
-          <button
-            className="si-close"
-            onClick={close}
-            title={settled || error ? 'Close' : 'Stop this attempt and close'}
-          >
-            <X size={14} weight="bold" />
+    <div className="si-backdrop" onMouseDown={(e) => {
+      if (e.target === e.currentTarget && ended) close()
+    }}>
+      <div className="si-modal" ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId}>
+        <header className="si-head">
+          <div className="si-brand" aria-hidden="true"><HarnessMark harness={harnessId} size={22} /></div>
+          <div className="si-heading">
+            <h2 className="si-title" id={titleId}>{title}</h2>
+            <p className="si-hint" id={descriptionId} role="status">{description}</p>
+            {(accountLabel || where) && <p className="si-context">{[accountLabel, where].filter(Boolean).join(' · ')}</p>}
+          </div>
+          <button type="button" className="si-close" onClick={close} aria-label="Close sign-in" title="Close sign-in">
+            <X size={17} />
           </button>
-        </div>
-        {accountId && (
-          <p className="si-hint pv">{[accountLabel, where].filter(Boolean).join(' · ')}</p>
+        </header>
+
+        {address && (
+          <section className="si-handoff" aria-label="Browser sign-in">
+            <div className="si-destination">
+              <Globe className="si-globe" size={20} aria-hidden="true" />
+              <div className="si-destination-text">
+                <div className="si-host">{addressLabel(address)}</div>
+                <div className="si-browser-status" role="status">{browserMessage}</div>
+              </div>
+            </div>
+            <div className="si-actions">
+              <button type="button" className="si-button si-button--primary" onClick={() => openAddress(address)}>
+                <ArrowSquareOut size={17} aria-hidden="true" /> Open page
+              </button>
+              <button type="button" className="si-button" onClick={() => copyValue('link', address)}>
+                {linkCopy?.ok ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+                {linkCopy?.ok ? 'Link copied' : 'Copy link'}
+              </button>
+            </div>
+            {linkCopy?.ok === false && (
+              <label className="si-field">
+                Copy this link manually
+                <input className="si-input" readOnly value={address} onFocus={(event) => event.target.select()} />
+              </label>
+            )}
+          </section>
         )}
 
-        {error && (
-          <>
-            <p className="si-hint si-hint--error">{error}</p>
-            <button className="si-primary" onClick={close}>
-              Close
+        {deviceCode && (
+          <div className="si-device-code">
+            <div className="si-field">One-time code <code>{deviceCode}</code></div>
+            <button type="button" className="si-button" onClick={() => copyValue('code', deviceCode)}>
+              {codeCopied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+              {codeCopied ? 'Code copied' : 'Copy code'}
             </button>
-          </>
+          </div>
+        )}
+        {copy.code?.value === deviceCode && copy.code?.ok === false &&
+          <p className="si-hint" role="status">Couldn’t copy the code. Select and copy it manually.</p>}
+
+        {needsAnswer && (
+          <form className="si-answer" onSubmit={submit}>
+            <label className="si-field">
+              Authorization code
+              <input className="si-input" value={answer} onChange={(e) => setAnswer(e.target.value)}
+                placeholder="Paste your code here" spellCheck={false} autoComplete="off" disabled={stopping} />
+            </label>
+            <button type="submit" className="si-button" disabled={!answer.trim() || submitting || stopping}>
+              {submitting ? 'Submitting…' : 'Submit code'}
+            </button>
+          </form>
         )}
 
-        {!error && (
-          <>
-            <p className="si-hint">
-              {settled
-                ? settled.ok
-                  ? accountId ? 'Account ready.' : 'The app answered with its own sign-in words.'
-                  : accountId ? settled.text : `The login command finished on its own: ${settled.text}`
-                : read.address
-                  ? accountId ? 'Open the sign-in page and enter the code below.' : 'Finish this in your browser. The app opened a page; this button opens it again.'
-                  : accountId ? 'Getting a sign-in code from Codex…' : 'The app’s own login command is running - its words appear below.'}
-            </p>
-
-            {read.address && (
-              <div className="si-open">
-                <button className="si-open-button" onClick={openAddress}>
-                  <ArrowSquareOut size={15} weight="bold" />
-                  Open the sign-in page
-                </button>
-                <div className="si-open-line">
-                  <span className="si-open-host" title={read.address}>
-                    {addressLabel(read.address)}
-                  </span>
-                  {!accountId && (
-                    <button className="si-copy" onClick={() => copyValue(read.address)}>
-                      <Copy size={12} />
-                      {copied === 'copied' ? 'Copied' : copied === 'refused' ? 'Copy refused' : 'Copy link'}
-                    </button>
-                  )}
-                </div>
-                {openError && <p className="si-hint si-hint--error">{openError}</p>}
-              </div>
-            )}
-
-            {deviceCode && (
-              <div className="si-device-code">
-                <code>{deviceCode}</code>
-                <button type="button" className="si-copy" onClick={() => copyValue(deviceCode)}>
-                  <Copy size={12} />
-                  {copied === 'copied' ? 'Copied' : copied === 'refused' ? 'Copy refused' : 'Copy code'}
-                </button>
-              </div>
-            )}
-
-            {read.aside && <p className="si-aside">{read.aside}</p>}
-
-            {!accountId && read.words.length > 0 && (
-              <button
-                type="button"
-                className="si-words-toggle"
-                aria-expanded={wordsOpen}
-                onClick={() => setShowWords(!wordsOpen)}
-              >
-                {wordsOpen
-                  ? 'Hide what the app said'
-                  : `What the app said (${read.words.length} line${read.words.length === 1 ? '' : 's'})`}
-              </button>
-            )}
-
-            {!accountId && wordsOpen && (
-              <div className="si-transcript" ref={transcriptRef}>
-                {(view?.lines ?? []).map((line, i) => (
-                  <div className="si-line" key={i}>{line}</div>
-                ))}
-                {running && <div className="si-line si-line--live">…</div>}
-              </div>
-            )}
-
-            {running && !accountId && (
-              <div className="si-answer">
-                <input
-                  className="si-input"
-                  value={answer}
-                  onChange={(e) => setAnswer(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault()
-                      submit()
-                    }
-                  }}
-                  placeholder="Paste the code the app asked for"
-                  spellCheck={false}
-                  autoFocus
-                  disabled={closing}
-                />
-                <button className="si-send" onClick={submit} disabled={!answer.trim() || closing}>
-                  Send
-                </button>
-              </div>
-            )}
-            {running && (!accountId || view?.run_id) && (
-              <button
-                className="si-stop"
-                onClick={() => {
-                  setStopping(true)
-                  // A stop the daemon refuses used to leave this button reading
-                  // "Stopping" for the rest of the modal's life while the login
-                  // command was still running, and the next attempt then met a
-                  // sign-in already in progress with nothing explaining it.
-                  const stopped = accountId ? relayRef.current?.stop() : stopSignIn(harnessId, deviceId)
-                  Promise.resolve(stopped)
-                    .catch((err) => setError(errorCopy(err)))
-                    .finally(() => setStopping(false))
-                }}
-                disabled={stopping}
-              >
-                {stopping ? 'Stopping…' : 'Stop this attempt'}
-              </button>
-            )}
-            {settled && (
-              <button className="si-primary" onClick={close} disabled={closing}>
-                {settled.ok ? 'Done' : 'Close'}
-              </button>
-            )}
-          </>
+        {actionError && <p className="si-hint si-hint--error" role="alert">{actionError}</p>}
+        {showWords && !accountId && (
+          <div id={transcriptId} className="si-transcript" ref={transcriptRef} role="region" aria-label="Sign-in details" tabIndex={0}>
+            {read.words.map((line, i) => <div key={i}>{line}</div>)}
+            {settled && !settled.ok && settled.text && <div>{settled.text}</div>}
+          </div>
         )}
+
+        <footer className="si-footer">
+          {!accountId && (read.words.length > 0 || (settled && !settled.ok)) && (
+            <button type="button" className="si-text-button" aria-expanded={showWords}
+              aria-controls={showWords ? transcriptId : undefined} onClick={() => setShowWords(!showWords)}>
+              <CaretDown size={14} aria-hidden="true" /> Sign-in details
+            </button>
+          )}
+          <div className="si-footer-actions">
+            {ended ? settled?.ok ? (
+              <button type="button" className="si-button si-button--primary" onClick={close}>Done</button>
+            ) : (
+              <>
+                <button type="button" className="si-button" onClick={close}>Close</button>
+                <button type="button" className="si-button si-button--primary" onClick={onRetry}>
+                  <ArrowClockwise size={16} aria-hidden="true" /> Try again
+                </button>
+              </>
+            ) : (!accountId || view?.run_id) && (
+              <button type="button" className="si-text-button" onClick={stopAttempt} disabled={stopping}>
+                {stopping ? 'Stopping…' : 'Cancel sign-in'}
+              </button>
+            )}
+          </div>
+        </footer>
       </div>
     </div>
   )

@@ -7,8 +7,8 @@
 // tested.
 //
 // It sits in the pane, not around the whole app, on purpose: a boundary
-// around App would replace the entire window (sidebar included) with one
-// panel, and the point is that only the view that failed goes away.
+// around App alone would replace the entire window. The root recovery
+// surface is only for failures outside these local view boundaries.
 
 import { Component } from 'react'
 import { failureNotice } from './view-boundary.js'

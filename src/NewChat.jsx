@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowRight, ArrowUp, CaretDown, House, FolderOpen, Lightning, Plus, SlidersHorizontal, Star, UserCircle, X } from '@phosphor-icons/react'
+import { ArrowRight, ArrowUp, CaretDown, Lightning, Plus, SlidersHorizontal, Star, UserCircle, X } from '@phosphor-icons/react'
 import PickerMenu from './PickerMenu.jsx'
+import ProjectPicker from './ProjectPicker.jsx'
 import { usePrivacyMode } from './privacy.js'
 import { useHint, useModelSwitches, usePaletteSource, useShortcut } from './keyboard.jsx'
 import FolderPickerModal from './FolderPickerModal.jsx'
-import { machinePickerItems, platformLabel, signedIn } from './cloud.js'
+import { defaultMachine, machinePickerItems, platformLabel, signedIn } from './cloud.js'
 import { HarnessMark } from './brand-marks.jsx'
 import SignInModal from './SignInModal.jsx'
 import HarnessManagerModal from './HarnessManagerModal.jsx'
@@ -34,7 +35,7 @@ import {
 } from './presets.js'
 import { armRow, clearRow, rowIsArmed } from './row-confirm.js'
 import { useArmedRow } from './use-armed-row.js'
-import { projectName } from './projects.js'
+import { folderless, projectName } from './projects.js'
 import { carrySetup, restoreFromCatalog } from './harness-carry.js'
 import { keepLine, keepSelection } from './composer-selection.js'
 import { clashes } from './plugins.js'
@@ -65,6 +66,29 @@ import { accountChoice, accountScope, rememberAppAccount, rememberedAppAccount }
 import { useAppAccounts } from './use-app-accounts.js'
 import { useBack } from './use-back.js'
 
+function ProjectMark({ assigned }) {
+  return (
+    <svg className="nc-destination-mark" width="16" height="16" viewBox="0 0 16 16" fill="none"
+      stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2 5a1.5 1.5 0 0 1 1.5-1.5h2.7l1.5 1.7h4.8A1.5 1.5 0 0 1 14 6.7v5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.7Z" />
+      {assigned && <path className="nc-project-inset" d="M5 9.25h4.5" />}
+    </svg>
+  )
+}
+
+function ComputerMark({ status }) {
+  return (
+    <svg className="nc-destination-mark" width="16" height="16" viewBox="0 0 16 16" fill="none"
+      stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round"
+      role="img" aria-label={{ online: 'Online', offline: 'Offline', waiting: 'Connection not confirmed' }[status]}>
+      <rect x="1.75" y="2.5" width="12.5" height="8.5" rx="1.75" />
+      <path d="M8 11v2.5M5.25 13.5h5.5" />
+      {status === 'waiting'
+        ? <path className="nc-computer-lamp" data-status={status} d="M9.5 7h2.5" />
+        : <circle className="nc-computer-lamp" data-status={status} cx="10.75" cy="7" r="1.4" />}
+    </svg>
+  )
+}
 
 // The harness's own effort word, exactly as the harness spells it: `xhigh`
 // stays `xhigh`. Mapping it to "Extra High" put two names on one tier - the
@@ -268,6 +292,8 @@ export function EffortSlider({
   return createPortal(panel, document.body)
 }
 
+const EMPTY_PROJECTS = []
+
 export default function NewChat({
   onOpen,
   mode = 'local',
@@ -295,7 +321,11 @@ export default function NewChat({
   const clashing = mode === 'local' ? clashes(plugins?.installed) : []
   // In Cloud a chat can run on this computer or one of the account's
   // machines; in Local it always runs here.
-  const [target, setTarget] = useState(() => setupSeed?.target ?? null)
+  const [target, setTarget] = useState(() => {
+    if (mode !== 'cloud') return null
+    return setupSeed && Object.hasOwn(setupSeed, 'target')
+      ? setupSeed.target : presetProject?.target ?? null
+  })
   const [targetInventory, setTargetInventory] = useState(null)
   const [targetRevision, setTargetRevision] = useState(0)
   const targetCaps = targetInventory?.deviceId === target ? targetInventory?.capabilities : null
@@ -308,6 +338,10 @@ export default function NewChat({
     : []
   const targetItem = machineOptions.find((m) => m.id === target) ?? null
   const targetOffline = Boolean(target && targetItem && !targetItem.online)
+  const needsMachine = cloudMode && (isMobile || machinesOnly)
+  const missingMachine = cloudMode && !targetItem && (needsMachine || Boolean(target))
+  const machineStatus = targetOffline ? 'offline'
+    : connection.state !== 'connected' || missingMachine ? 'waiting' : 'online'
   const [defaults] = useState(() => loadDefaults())
   // The setups this person saved, and the one New chat opens on. Both are
   // read once, at mount: they are local storage reads. A preset saved while
@@ -359,7 +393,7 @@ export default function NewChat({
   }, [greetingOn, text])
   // The project the chat runs in: one of the registered projects, or
   // null - a chat that belongs to no project and runs in the home folder.
-  const [projectId, setProjectId] = useState(() => setupSeed?.projectId ?? null)
+  const [projectId, setProjectId] = useState(() => setupSeed ? setupSeed.projectId ?? null : presetProject?.id ?? null)
   const pendingWorkspace = useRef(setupSeed?.workspace ? { workspace: setupSeed.workspace, target: setupSeed.target ?? null } : null)
   const [picker, setPicker] = useState(null)
   const [harnessLeaving, setHarnessLeaving] = useState(false)
@@ -393,7 +427,7 @@ export default function NewChat({
 
   // On a phone a chat always runs on a machine: the first online one until
   // the user picks another.
-  const firstMachine = machineOptions.find((m) => m.online)?.id ?? machineOptions[0]?.id ?? null
+  const firstMachine = defaultMachine(machineOptions)?.id ?? null
 
   // A browser has no computer of its own in Cloud: the chosen machine is the
   // target from the first frame, and the picker lists machines only.
@@ -411,10 +445,10 @@ export default function NewChat({
   }, [addProjectOpen])
 
   // The command palette's project row: New chat, already in that project.
-  // The palette lists this computer's projects, so the chat runs here.
+  // A phone's project shortcut also supplies the machine that owns it.
   useEffect(() => {
     if (!presetProject) return
-    setTarget(null)
+    setTarget(cloudMode ? presetProject.target ?? null : null)
     setProjectId(presetProject.id)
     // Straight to typing: the project is chosen, the message is next.
     requestAnimationFrame(() => inputRef.current?.focus())
@@ -432,7 +466,7 @@ export default function NewChat({
     if (!setupSeed?.nonce || seedApplied.current === setupSeed.nonce) return
     seedApplied.current = setupSeed.nonce
     pendingPreset.current = setupSeed
-    if (Object.hasOwn(setupSeed, 'target')) setTarget(setupSeed.target)
+    if (cloudMode && Object.hasOwn(setupSeed, 'target')) setTarget(setupSeed.target)
     if (setupSeed.workspace) pendingWorkspace.current = { workspace: setupSeed.workspace, target: setupSeed.target ?? null }
     if (setupSeed.harness) setHarness(setupSeed.harness)
     requestAnimationFrame(() => inputRef.current?.focus())
@@ -442,33 +476,40 @@ export default function NewChat({
   // The registered projects on the machine the chat will run on. A
   // project belongs to the machine that owns its folder, so the list
   // follows the target.
-  const [targetProjects, setTargetProjects] = useState([])
+  const [targetProjectRead, setTargetProjectRead] = useState(null)
+  const projectRead = targetProjectRead?.target === target ? targetProjectRead : null
+  const targetProjects = projectRead?.rows ?? EMPTY_PROJECTS
   // Whether the list under the picker is the daemon's answer or the last one this window
   // had: a failed fetch used to empty it, so a machine whose relay was still coming up
   // looked like a machine with no projects, and a chat started in the home folder
   // although the machine had one.
-  const [projectsFailed, setProjectsFailed] = useState(false)
+  const projectsFailed = Boolean(projectRead?.failed)
   useEffect(() => {
-    let cancelled = false
-    // Not while the daemon is down: the fetch would only fail and blank
-    // the picker for the whole reconnect window.
-    if (connection.state !== 'connected') return
-    apiFor(target)
-      .projects()
-      .then((list) => {
-        if (cancelled) return
-        setTargetProjects(list ?? [])
-        setProjectsFailed(false)
-      })
-      .catch(() => {
-        // The last good list stays on screen; the picker says it may be stale.
-        if (!cancelled) setProjectsFailed(true)
-      })
-    return () => {
-      cancelled = true
+    if (connection.state !== 'connected' || missingMachine || targetOffline) return
+    const stop = new AbortController()
+    let retry
+    let delay = 2500
+    async function read() {
+      try {
+        const rows = await apiFor(target).projects({ signal: stop.signal })
+        if (stop.signal.aborted) return
+        setTargetProjectRead({ target, rows: rows ?? EMPTY_PROJECTS, failed: false })
+      } catch {
+        if (stop.signal.aborted) return
+        // Never show a different machine's projects while this one reconnects.
+        setTargetProjectRead(previous => ({
+          target, rows: previous?.target === target ? previous.rows : null, failed: true,
+        }))
+        retry = setTimeout(read, delay)
+        delay = Math.min(delay * 2, 15000)
+      }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [target, connection.state, projects])
+    void read()
+    return () => {
+      stop.abort()
+      clearTimeout(retry)
+    }
+  }, [apiFor, target, missingMachine, targetOffline, connection.state, projects])
 
   // The mode switch keeps what still means something where the person is
   // going. A chat in Local runs on this computer, so a target machine cannot
@@ -476,7 +517,12 @@ export default function NewChat({
   // not cost either of them. What is dropped is named once, here, rather than
   // vanishing from the row.
   const [selectionNote, setSelectionNote] = useState(null)
+  const previousMode = useRef(mode)
   useEffect(() => {
+    // On mount a shortcut or copied setup owns the selection. Applying this
+    // effect to that first render can overwrite the shortcut's project.
+    if (previousMode.current === mode) return
+    previousMode.current = mode
     const { kept, dropped } = keepSelection(
       { projectId, target },
       {
@@ -502,11 +548,14 @@ export default function NewChat({
   // Run after the mode's selection carry. On a home reopened with devices
   // already loaded, that carry must settle before the phone chooses a machine.
   useEffect(() => {
+    // A project is tied to its computer, even when the computer drops out
+    // of the directory. Only an explicit machine change may drop that pick.
+    if (target && projectId) return
     if (isMobile && cloudMode && !machineOptions.some((m) => m.id === target) && firstMachine) {
       setTarget(firstMachine)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [firstMachine, target, cloudMode, devices])
+  }, [firstMachine, target, projectId, cloudMode, devices])
 
   // A machine's own harnesses, fetched when a chat aims at it. The first
   // answer can be empty or fail - the relay link is still coming up, or
@@ -759,10 +808,23 @@ export default function NewChat({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentHarness?.id, connection.state, target, setupSeed?.nonce])
 
-  const chosenProject = targetProjects.find((p) => p.id === projectId) ?? null
+  const chosenProject = targetProjects.find((p) => p.id === projectId && !folderless(p)) ?? null
   // The chat's workspace is the project's folder; no project, no
   // workspace - the chat runs in the home folder on its machine.
   const workspace = chosenProject?.folders[0] ?? null
+  const unresolvedProject = Boolean(projectId) && !workspace
+  const projectUnavailable = Boolean(projectRead?.rows || projectsFailed)
+  const projectLabel = unresolvedProject
+    ? projectUnavailable ? 'Project unavailable' : 'Loading project…'
+    : 'No project'
+  const projectBlocked = projectUnavailable
+    ? 'The selected project is unavailable. Choose a project or select No project.'
+    : 'Waiting for the selected project. Choose No project to start without it.'
+  const projectPickerNote = targetOffline ? 'This computer is offline.'
+    : missingMachine ? 'Choose a computer to see its projects.'
+    : connection.state !== 'connected' ? 'Not connected.'
+    : projectsFailed ? (projectRead?.rows ? 'Showing the last project list. Reconnecting…' : 'Couldn’t load projects. Retrying…')
+    : !projectRead ? 'Loading projects…' : null
 
   // The composer's own bound, from the same rule the answer's 413 is explained
   // by: null while the message fits, the sentence when it does not. It counts
@@ -777,7 +839,7 @@ export default function NewChat({
   const bound = outgoing(text, attached, { images: takesImages, app: harnessLabel(currentHarness) ?? 'This App', remote: Boolean(target) && target !== thisDevice }).error
   const canSend =
     (text.trim().length > 0 || attached.length > 0) && !busy && currentHarness && connection.state === 'connected'
-    && !needsSignIn && !accountsBlocked && !targetOffline && !bound && (!isMobile || Boolean(targetItem))
+    && !needsSignIn && !accountsBlocked && !targetOffline && !missingMachine && !unresolvedProject && !bound
   // A disabled send says why, the way the rule composer's does; the enabled one
   // names the key.
   const sendWhy = !currentHarness
@@ -790,11 +852,15 @@ export default function NewChat({
         ? `Sign in to ${harnessLabel(currentHarness)} first.`
         : targetOffline
           ? 'That machine is offline.'
-          : bound
-            ? bound
-            : text.trim().length === 0 && attached.length === 0
-              ? 'Describe the task first.'
-              : null
+          : missingMachine
+            ? 'Choose a computer to run this chat.'
+            : unresolvedProject
+              ? projectBlocked
+              : bound
+                ? bound
+                : text.trim().length === 0 && attached.length === 0
+                  ? 'Describe the task first.'
+                  : null
   // The harness's own pre-send facts, each in its own words: what its
   // config says a fresh chat runs (grok's config.toml, agy's settings,
   // claude's priority chain), then its catalog's default marker (codex's
@@ -2042,67 +2108,48 @@ export default function NewChat({
             )}
           </div>
         )}
-        <div className="nc-below">
+        <div className="nc-below" role="group" aria-label="Chat destination">
           {/* The project is picked, never typed: the registered projects
               on the machine the chat runs on, "No project" for a chat
               that belongs to none, and the one way to add - the picker's
               own Add project row opens the folder picker. */}
           <div className="nc-device">
             <button
+              type="button"
               className="nc-meta"
               onClick={openProjectPicker}
+              data-picker="project"
               aria-haspopup="listbox"
               aria-expanded={picker?.kind === 'project'}
-              title={chosenProject ? (privacy ? 'The project this chat runs in' : workspace) : 'A chat can run in a project, or in no folder at all'}
+              title={unresolvedProject ? projectBlocked : chosenProject ? (privacy ? 'The project this chat runs in' : workspace) : 'Starts in the home folder'}
             >
-              <FolderOpen size={15} weight="duotone" />
-              {chosenProject ? <span className="pv">{projectName(chosenProject)}</span> : 'No project'}
+              <ProjectMark assigned={Boolean(chosenProject)} />
+              <span className={chosenProject ? 'nc-context-label pv' : 'nc-context-label'} aria-live="polite">
+                {chosenProject ? projectName(chosenProject) : projectLabel}
+              </span>
+              <CaretDown className="nc-context-caret" size={11} aria-hidden="true" />
             </button>
             {picker?.kind === 'project' && (
-              <PickerMenu
-                label="Project"
-                portal
-                place={isMobile ? 'above' : 'below'}
-                searchPlaceholder="Search projects"
-                wide
-                items={[
-                  { id: '__none__', name: 'No project' },
-                  ...targetProjects.map((p) => ({ id: p.id, name: projectName(p), veiled: true })),
-                ]}
-                groups={null}
-                selectedId={chosenProject?.id ?? '__none__'}
+              <ProjectPicker
+                projects={targetProjects}
+                selectedId={projectId}
                 // The list under this picker is the last one the daemon sent: a failed
                 // fetch keeps it rather than showing none, so a machine mid-reconnect no
                 // longer reads as a machine with no projects.
-                note={
-                  projectsFailed
-                    ? 'The project list did not load. This is the last one this window saw.'
-                    : null
-                }
+                note={projectPickerNote}
                 onChoose={(id) => {
-                  setProjectId(id === '__none__' ? null : id)
+                  setProjectId(id)
                   pendingWorkspace.current = null
                   setPicker(null)
                 }}
                 onClose={() => setPicker(null)}
                 opener={picker?.opener}
-                renderSubline={(item) =>
-                  item.id === '__none__' ? null : (
-                    <span className="nc-item-sub pv">
-                      {targetProjects.find((p) => p.id === item.id)?.folders[0]}
-                    </span>
-                  )
-                }
-                footer={
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPicker(null)
-                      setPicking(true)
-                    }}
-                  >
-                    <Plus size={12} weight="bold" /> Add project…
-                  </button>
+                onAdd={!missingMachine && !targetOffline && connection.state === 'connected'
+                  ? () => {
+                    setPicker(null)
+                    setPicking(true)
+                  }
+                  : null
                 }
               />
             )}
@@ -2110,15 +2157,19 @@ export default function NewChat({
           {cloudMode ? (
             <div className="nc-device">
               <button
+                type="button"
                 className="nc-meta"
-                data-unset={!targetItem || undefined}
                 onClick={openPicker('machine')}
+                data-picker="machine"
                 aria-haspopup="listbox"
                 aria-expanded={picker?.kind === 'machine'}
-                title="Where the chat runs"
+                title={targetOffline ? 'Offline' : missingMachine ? 'Choose a computer to run this chat' : 'Where the chat runs'}
               >
-                <span className={`nc-dev-dot nc-dev-dot--${targetOffline ? 'offline' : 'online'}`} />
-                {targetItem ? <span className={targetItem.here ? undefined : 'pv'}>{targetItem.name}</span> : isMobile ? 'Pick a machine' : 'This computer'}
+                <ComputerMark status={machineStatus} />
+                <span className={targetItem && !targetItem.here ? 'nc-context-label pv' : 'nc-context-label'}>
+                  {targetItem?.name ?? (target ? 'Computer unavailable' : 'Choose a computer')}
+                </span>
+                <CaretDown className="nc-context-caret" size={11} aria-hidden="true" />
               </button>
               {picker?.kind === 'machine' && (
                 <PickerMenu
@@ -2132,13 +2183,7 @@ export default function NewChat({
                   onChoose={(id) => chooseTarget(id === 'here' ? null : id)}
                   onClose={() => setPicker(null)}
                   opener={picker?.opener}
-                  renderIcon={(m) =>
-                    m.here ? (
-                      <House size={14} weight="duotone" />
-                    ) : (
-                      <span className={`nc-dev-dot nc-dev-dot--${m.online ? 'online' : 'offline'}`} />
-                    )
-                  }
+                  renderIcon={(m) => <ComputerMark status={m.here ? machineStatus : m.online ? 'online' : 'offline'} />}
                   renderSubline={(m) =>
                     m.here ? null : (
                       <span className="nc-item-sub">{m.online ? platformLabel(m.platform) : 'Offline'}</span>
@@ -2147,7 +2192,14 @@ export default function NewChat({
                 />
               )}
             </div>
-          ) : null}
+          ) : (
+            <div className="nc-device">
+              <span className="nc-meta nc-context-static" title="Local chats run on this computer">
+                <ComputerMark status={machineStatus} />
+                <span className="nc-context-label">This computer</span>
+              </span>
+            </div>
+          )}
         </div>
         {addProjectError && <p className="nc-error">{addProjectError}</p>}
         {!isMobile && targetOffline && <p className="nc-error"><span className="pv">{targetItem.name}</span> is offline.</p>}

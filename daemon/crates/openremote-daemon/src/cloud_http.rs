@@ -38,11 +38,12 @@ pub async fn sign_in(State(app): State<Arc<App>>, body: axum::body::Bytes) -> Re
         )
             .into_response();
     };
-    let url = app.cloud.begin_signin(port);
+    let (url, sign_in_revision) = app.cloud.begin_signin(port);
     // An empty body is a plain start (no browser opened here).
     let body: SignInBody = serde_json::from_slice(&body).unwrap_or_default();
     let opened = body.open && open_browser(&url);
-    Json(json!({"authorize_url": url, "opened": opened})).into_response()
+    Json(json!({"authorize_url": url, "opened": opened, "sign_in_revision": sign_in_revision}))
+        .into_response()
 }
 
 /// Opens `url` in the default browser. Only ever the sign-in page this

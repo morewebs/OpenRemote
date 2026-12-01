@@ -13,6 +13,7 @@ import { KeyboardProvider } from '../keyboard.jsx'
 import { useConsole } from '../state/console.jsx'
 import { WebConsoleProvider } from './console.jsx'
 import LoadingStatus from './LoadingStatus.jsx'
+import ViewBoundary from '../ViewBoundary.jsx'
 import WebTitleBar from './WebTitleBar.jsx'
 import WebMachinesView from './WebMachinesView.jsx'
 import WebAccountView from './WebAccountView.jsx'
@@ -137,45 +138,47 @@ function Shell({ onSignOut, target }) {
           <div className="sb-backdrop" onClick={() => setSidebarOpen(false)} />
         )}
         <main className="main">
-          {!sessionsAnswered && view !== 'teams' && <LoadingStatus>Connecting to your chats...</LoadingStatus>}
-          {view === 'new' && machineLoading && <LoadingStatus>Loading your computer's apps...</LoadingStatus>}
-          {view === 'new' && !machineLoading && machineError && (
-            <div className="web-loading-error"><p>{machineError}</p><button type="button" onClick={retryMachine}>Try again</button></div>
-          )}
-          {view === 'new' && !machineLoading && !machineError && (
-            <NewChat
-              mode="cloud"
-              web
-              machinesOnly
-              defaultTarget={machineId}
-              setupSeed={setupSeed}
-              onOpen={open}
-              topRight={null}
-            />
-          )}
-          {view === 'machines' && (
-            <WebMachinesView
-              onPick={(id) => {
-                setMachineId(id)
-                go('new')
-              }}
-            />
-          )}
-          {view === 'account' && <WebAccountView onSignOut={onSignOut} onOpenTeams={() => go('teams')} />}
-          {view === 'teams' && <TeamsView key={cloud?.account?.id} directory={directory} email={cloud?.account?.email} signedIn />}
-          {view === 'settings' && <WebSettingsView />}
-          {!STATIC.has(view) &&
-            (chats[view] && chatLoads[view] === 'ready' ? (
-              <ChatView chat={chats[view]} web onBack={() => go('new')} onChooseApp={({ seed, composerKey }) => {
-                if (seed.target) setMachineId(seed.target)
-                composerDrafts.write('new', carryAppDraft(composerDrafts.read('new'), composerDrafts.read(composerKey)))
-                moveAttachments(composerKey, 'new')
-                setSetupSeed({ ...seed, nonce: Date.now() })
-                go('new')
-              }} />
-            ) : (
-              <LoadingStatus>{chatLoads[view] === 'error' ? 'The chat could not be reached. Retrying...' : 'Loading the chat...'}</LoadingStatus>
-            ))}
+          <ViewBoundary key={view} onNewChat={() => select('new')}>
+            {!sessionsAnswered && view !== 'teams' && <LoadingStatus>Connecting to your chats...</LoadingStatus>}
+            {view === 'new' && machineLoading && <LoadingStatus>Loading your computer's apps...</LoadingStatus>}
+            {view === 'new' && !machineLoading && machineError && (
+              <div className="web-loading-error"><p>{machineError}</p><button type="button" onClick={retryMachine}>Try again</button></div>
+            )}
+            {view === 'new' && !machineLoading && !machineError && (
+              <NewChat
+                mode="cloud"
+                web
+                machinesOnly
+                defaultTarget={machineId}
+                setupSeed={setupSeed}
+                onOpen={open}
+                topRight={null}
+              />
+            )}
+            {view === 'machines' && (
+              <WebMachinesView
+                onPick={(id) => {
+                  setMachineId(id)
+                  go('new')
+                }}
+              />
+            )}
+            {view === 'account' && <WebAccountView onSignOut={onSignOut} onOpenTeams={() => go('teams')} />}
+            {view === 'teams' && <TeamsView key={cloud?.account?.id} directory={directory} email={cloud?.account?.email} signedIn />}
+            {view === 'settings' && <WebSettingsView />}
+            {!STATIC.has(view) &&
+              (chats[view] && chatLoads[view] === 'ready' ? (
+                <ChatView chat={chats[view]} web onBack={() => go('new')} onChooseApp={({ seed, composerKey }) => {
+                  if (seed.target) setMachineId(seed.target)
+                  composerDrafts.write('new', carryAppDraft(composerDrafts.read('new'), composerDrafts.read(composerKey)))
+                  moveAttachments(composerKey, 'new')
+                  setSetupSeed({ ...seed, nonce: Date.now() })
+                  go('new')
+                }} />
+              ) : (
+                <LoadingStatus>{chatLoads[view] === 'error' ? 'The chat could not be reached. Retrying...' : 'Loading the chat...'}</LoadingStatus>
+              ))}
+          </ViewBoundary>
         </main>
       </div>
     </div>

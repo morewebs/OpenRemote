@@ -25,6 +25,22 @@ test('a daemon that answered and then stopped says so, with the way to start it 
   assert.equal(stopped.action, 'restart')
 })
 
+test('a reconnect has its own notice without offering to restart a healthy boot', () => {
+  for (const state of ['connecting', 'waiting-daemon']) {
+    const row = notice({ state, everConnected: true, showsOwnError: true })
+    assert.equal(row.title, 'Reconnecting to the background service')
+    assert.equal(row.action, null)
+  }
+})
+
+test('a second failure during reconnect is reported in the workspace with a recovery action', () => {
+  const daemonFailure = { kind: 'stopped', text: 'The service stopped again.' }
+  const opts = { state: 'waiting-daemon', everConnected: true, daemonFailure, showsOwnError: true }
+  assert.equal(notice(opts).note, daemonFailure.text)
+  assert.equal(notice(opts).action, 'restart')
+  assert.equal(notice({ ...opts, restartable: false }).action, null)
+})
+
 test('a daemon this window never reached has its own words, not the stopped ones', () => {
   const never = notice({ everConnected: false })
   assert.equal(never.tone, 'never')

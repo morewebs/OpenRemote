@@ -64,6 +64,9 @@ export default function DaemonStatus({ onManualConnect = null }) {
             {retrying ? 'Restarting...' : 'Try now'}
           </button>
         )}
+        <button type="button" className="ds-link ds-reload" onClick={() => window.location.reload()}>
+          Reload OpenRemote
+        </button>
         {onManualConnect && !isMobile && (
           <button className="ds-link" onClick={onManualConnect}>
             Connect by address instead

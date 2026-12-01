@@ -4,6 +4,7 @@ import { Check, ClockCounterClockwise, MagnifyingGlass, X, ArrowLeft } from '@ph
 import { isMobile } from './platform.js'
 import { useBack } from './use-back.js'
 import { fitPicker, fitTriggerPicker, isRealPoint, resolvePickerSpot } from './picker-anchor.js'
+import { filterPickerItems } from './picker-filter.js'
 import './pickermenu.css'
 import { useDialog } from './dialog-focus.js'
 
@@ -31,6 +32,7 @@ export default function PickerMenu({
   renderTrailing,
   renderSubline, // a muted second line inside the item (efforts, paths)
   wide, // room for sublines without cramped trailing text
+  className, // surface-specific styling without a separate dropdown engine
   footer, // a pinned action row under the list; renders in the empty state too
   note, // one line under the search field, for a list the caller knows is stale
   hideSearch = false,
@@ -66,14 +68,7 @@ export default function PickerMenu({
     return resolvePickerSpot(anchor, triggerRef.current?.getBoundingClientRect?.() ?? null)
   })
 
-  const filtered = (() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return items
-    // A caller's row can carry its label under another field, or none yet
-    // while the list loads: a nameless row is an empty match, never a throw
-    // on the first keystroke.
-    return items.filter((i) => String(i.name ?? '').toLowerCase().includes(q))
-  })()
+  const filtered = filterPickerItems(items, query)
 
   useBack(true, onClose)
   useDialog(panelRef, onClose, { open: actions && isMobile, esc: false })
@@ -237,7 +232,7 @@ export default function PickerMenu({
   const menu = (
     <div
       ref={panelRef}
-      className={`nc-menu${isMobile ? ' is-phone' : ''}${wide ? ' nc-menu--wide' : ''}${leaving ? ' is-out' : ''}${side === 'above' ? ' is-above' : ''}${actions ? ' ca-add-menu' : ''}`}
+      className={`nc-menu${isMobile ? ' is-phone' : ''}${wide ? ' nc-menu--wide' : ''}${leaving ? ' is-out' : ''}${side === 'above' ? ' is-above' : ''}${actions ? ' ca-add-menu' : ''}${className ? ` ${className}` : ''}`}
       role={actions ? (isMobile ? 'dialog' : 'menu') : 'listbox'}
       aria-modal={actions && isMobile ? true : undefined}
       tabIndex={-1}
@@ -259,6 +254,7 @@ export default function PickerMenu({
             setCursor(0)
           }}
           placeholder={searchPlaceholder}
+          aria-label={searchPlaceholder}
           spellCheck={false}
         />
       </label>}

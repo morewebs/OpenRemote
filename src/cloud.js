@@ -116,6 +116,10 @@ export function machinePickerItems(devices, thisDevice, { phone = false } = {}) 
   return phone ? machines : [{ id: null, name: 'This computer', online: true, here: true }, ...machines]
 }
 
+export function defaultMachine(items) {
+  return items.find((machine) => machine.online) ?? items[0] ?? null
+}
+
 /** A phone drives the account's machines and is never one itself. */
 export function isPhone(device) {
   return device?.platform === 'android' || device?.platform === 'ios'

@@ -16,6 +16,7 @@ import { browserDeviceName } from './peer.js'
 import { accountFetch, accountTokens } from './account-session.js'
 import { startPolling } from './poll.js'
 import { firstMessageDelivery } from '../first-message.js'
+import { relayAppSignIn } from '../app-signin.js'
 
 const NO_PLUGINS = { installed: [] }
 const EMPTY = new Set()
@@ -566,12 +567,24 @@ export function WebConsoleProvider({
     [apiFor],
   )
 
-  const signIn = useCallback((harnessId) => apiFor(null).startSignIn(harnessId), [apiFor])
+  const signIn = useCallback(
+    (harnessId, { onBeat, deviceId } = {}) => {
+      const machine = deviceId ?? machineRef.current
+      return relayAppSignIn(apiFor(machine), harnessId, {
+        onBeat,
+        onSettled: async () => {
+          const caps = await capabilitiesFor(machine)
+          if (caps && alive.current && machineRef.current === machine) setCapabilities(caps)
+        },
+      })
+    },
+    [apiFor, capabilitiesFor],
+  )
   const feedSignIn = useCallback(
-    (harnessId, text) => apiFor(null).signInInput(harnessId, text),
+    (harnessId, text, deviceId) => apiFor(deviceId).signInInput(harnessId, text),
     [apiFor],
   )
-  const stopSignIn = useCallback((harnessId) => apiFor(null).stopSignIn(harnessId), [apiFor])
+  const stopSignIn = useCallback((harnessId, deviceId) => apiFor(deviceId).stopSignIn(harnessId), [apiFor])
 
   const value = useMemo(
     () => ({

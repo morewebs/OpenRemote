@@ -13,7 +13,7 @@ test('a client built with a stub fetch never calls the global one', async () => 
   const calls = []
   const stub = async (url, init) => {
     calls.push({ url, init })
-    return json({ ok: true })
+    return json(url.endsWith('/sessions') ? [] : { ok: true })
   }
   const real = globalThis.fetch
   let globalCalls = 0
@@ -38,6 +38,26 @@ test('a client built with a stub fetch never calls the global one', async () => 
     assert.equal(globalCalls, 0)
   } finally {
     globalThis.fetch = real
+  }
+})
+
+test('malformed navigation lists reject instead of replacing the last good data', async () => {
+  for (const [method, label] of [['sessions', 'chat'], ['projects', 'project']]) {
+    let payload
+    const api = new DaemonApi('http://127.0.0.1:9', 'fixture', '', async () => json(payload))
+    for (payload of [null, { items: [] }, [null], [{ id: 12 }], [{ id: '' }]]) {
+      await assert.rejects(api[method](), new RegExp(`invalid ${label} list`))
+    }
+    payload = []
+    assert.deepEqual(await api[method](), [])
+    if (method === 'projects') {
+      for (const folders of [undefined, '/project', [null]]) {
+        payload = [{ id: 'existing-id', folders }]
+        await assert.rejects(api.projects(), /invalid project folders/)
+      }
+    }
+    payload = [{ id: 'existing-id', ...(method === 'projects' && { folders: [] }) }]
+    assert.deepEqual(await api[method](), payload)
   }
 })
 

@@ -14,13 +14,12 @@ test('the sidebar poll is the beat loop, and a retry asks through it', () => {
   assert.match(source, /createBeatLoop\(\{/)
   assert.match(source, /beatLoopRef\.current = beat/)
   assert.match(source, /retryDaemon[\s\S]{0,400}beatLoopRef\.current\?\.kick\(\)/)
-  // Two intervals remain, and neither is the sidebar's beat: the waiting
-  // screen's ask for a sidecar that is not up yet, and the sign-in relay's
-  // poll of the CLI's own view.
+  // The only remaining interval asks for a sidecar that is not up yet.
+  // Sign-in reads sequentially in its own relay.
   assert.equal(
     (source.match(/setInterval\(/g) ?? []).length,
-    2,
-    'a third interval means the poll grew a bare timer again',
+    1,
+    'an extra interval means the poll grew a bare timer again',
   )
 })
 

@@ -1,0 +1,85 @@
+.nc-menu.project-picker {
+  width: 320px;
+  padding: 8px;
+  border-radius: 12px;
+}
+
+.project-picker .nc-search {
+  flex: none;
+  height: 36px;
+  margin: 0 0 6px;
+  padding: 0 9px;
+  gap: 8px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 7px;
+  background: #151515;
+  color: var(--text-2);
+}
+
+.project-picker .nc-search:focus-within {
+  border-color: var(--accent);
+}
+
+.project-picker .nc-search input::placeholder,
+.project-picker .nc-note,
+.project-picker .nc-empty {
+  color: var(--text-2);
+}
+
+.project-picker .nc-group + .nc-group {
+  margin-top: 5px;
+  border-top: 1px solid rgb(255 255 255 / 8%);
+  padding-top: 5px;
+}
+
+.project-picker .nc-group-label {
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+
+.project-picker .nc-item {
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 5px 9px;
+  color: var(--text-1);
+}
+
+.project-picker .nc-item.selected {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.project-picker .nc-item.cursor,
+.project-picker .nc-item:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.project-picker .nc-item-main > svg {
+  flex: none;
+  color: var(--text-2);
+}
+
+.project-picker .nc-item-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-picker .nc-item-main > .nc-check {
+  color: var(--accent);
+}
+
+.project-picker-detail {
+  padding-left: 26px;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.project-picker .nc-footer button {
+  color: var(--accent);
+  padding: 0 9px;
+}

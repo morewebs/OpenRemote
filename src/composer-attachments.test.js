@@ -39,6 +39,8 @@ test("picture support is the daemon's honors.attachments, with a fallback for an
   assert.equal(takesPictures({ id: 'x', image_input: true }, 'x'), false, "the branch's image_input is not read")
   assert.equal(takesPictures(null, 'codex'), true)
   assert.equal(takesPictures(undefined, 'pi'), true)
+  assert.equal(takesPictures(undefined, 'opencode'), true)
+  assert.equal(takesPictures({ id: 'opencode', honors: { attachments: false } }, 'opencode'), false)
   assert.equal(takesPictures(undefined, 'grok'), false)
 })
 
@@ -113,6 +115,19 @@ test('a paste or drop yields only its pictures; a dragged chat holds no files', 
   assert.deepEqual(droppedPictures(drop).map((f) => f.name), ['b.webp'])
   assert.equal(dragsFiles(drop), true)
   assert.equal(dragsFiles({ dataTransfer: { types: ['text/plain'] } }), false)
+})
+
+test('clipboard item images are read when there is no image in FileList, without duplicating files', () => {
+  const picture = file('clipboard.png')
+  const item = { kind: 'file', type: picture.type, getAsFile: () => picture }
+  assert.deepEqual(pastedPictures({ clipboardData: { files: [], items: [item] } }), [picture])
+  assert.deepEqual(pastedPictures({ clipboardData: { files: [picture], items: [item] } }), [picture])
+})
+
+test('a broken picture cannot silently turn a message into a text-only send', () => {
+  for (const dataUrl of [undefined, 'data:image/png;base64,', 'data:text/plain;base64,AAAA']) {
+    assert.throws(() => outgoingOrThrow('look at this', [{ ...png(), dataUrl }]), /attachment could not be read/i)
+  }
 })
 
 test('picked, pasted or dropped pictures land in that composer, and remove takes one out', async () => {

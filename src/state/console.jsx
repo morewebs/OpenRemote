@@ -10,6 +10,7 @@ import { samePayload } from './same.js'
 import { errorCopy } from '../error-copy.js'
 import { isMobile, openExternal } from '../platform.js'
 import { finishSignInHandoff } from '../cloud-sign-in.js'
+import { relayAppSignIn } from '../app-signin.js'
 import { loadArchived, saveArchived, withArchived } from '../archive.js'
 import { webFetch } from '../web/transport.js'
 import { descendantsOf, isAlive } from '../team.js'
@@ -24,12 +25,6 @@ const hasTauri = typeof window !== 'undefined' && !!window.__TAURI_INTERNALS__
 // console mounts; in the desktop and in a plain browser tab there is none,
 // webFetch() is null, and DaemonApi falls back to the global fetch.
 const dial = (url, token, prefix = '') => new DaemonApi(url, token, prefix, webFetch())
-
-// How many sign-in poll beats in a row (800 ms each, about 30 s) may
-// fail to read the relay's view before the relay is declared dead: one
-// dropped read heals, only a view nobody can read over and over is a
-// failure.
-const SIGNIN_POLL_MISSES = 40
 
 // When to enable the waiting state's recovery poll on a slow startup.
 // Both states show the same startup indicator, not a failure.
@@ -132,7 +127,7 @@ export function ConsoleProvider({ children }) {
   // Cloud: this computer's account state, and the account's devices.
   const [cloud, setCloud] = useState(null)
   const [devices, setDevices] = useState([])
-  const [capabilitiesByDevice, setCapabilitiesByDevice] = useState({})
+  const capabilitiesByDevice = useRef({})
   // The chats on screen: each holds a live stream while it is watched, so
   // several panes can show running agents at once.
   const [watched, setWatched] = useState([])
@@ -186,7 +181,7 @@ export function ConsoleProvider({ children }) {
     setProjects([])
     setCloud(null)
     setDevices([])
-    setCapabilitiesByDevice({})
+    capabilitiesByDevice.current = {}
     // The chat list belongs to the daemon as much as anything above it. Leaving
     // these three to the leave path alone meant that pointing the console at another
     // daemon kept the previous one's chats on screen until the first beat replaced
@@ -1061,13 +1056,13 @@ export function ConsoleProvider({ children }) {
       try {
         const caps = await api.device(deviceId).capabilities()
         if (!stillCurrent(api)) return caps
-        setCapabilitiesByDevice((current) => ({ ...current, [deviceId]: caps }))
+        capabilitiesByDevice.current[deviceId] = caps
         return caps
       } catch {
-        return capabilitiesByDevice[deviceId] ?? null
+        return stillCurrent(api) ? capabilitiesByDevice.current[deviceId] ?? null : null
       }
     },
-    [api, capabilities, capabilitiesByDevice, stillCurrent],
+    [api, capabilities, stillCurrent],
   )
 
   const refreshCloud = useCallback(async () => {
@@ -1361,99 +1356,9 @@ export function ConsoleProvider({ children }) {
 
   // ---- harness sign-in ----
 
-  // The relay: the harness's own login command runs on the machine, the
-  // CLI's words stream into the view, the human's answers ride back.
-  // `onBeat` receives each view while the login runs; the promise settles
-  // when the CLI exits (or the relay is cancelled, or its poll gives up -
-  // see below), and the capabilities are re-read so the row carries the
-  // harness's own fresh status words.
-  // A harness's own sign-in, relayed - on this computer, or on one of the
-  // account's machines (`deviceId`), where its CLI runs.
-  // Returns { promise, cancel }: `cancel` stops the poll (the modal's
-  // cleanup) without touching the daemon's run - the human may still be
-  // finishing in the browser. The poll also gives up on its own: a relay
-  // whose view cannot be read SIGNIN_POLL_MISSES times in a row (about
-  // 30 s - a daemon that restarted, a relay that never survived)
-  // settles with the last error instead of being read every 800ms for
-  // the app's lifetime.
   const signIn = useCallback(
-    (harnessId, { onBeat, deviceId = null } = {}) => {
-      const target = api.device(deviceId)
-      let cancelled = false
-      let stopPoll = null
-      const cancelledError = () => {
-        const err = new Error('Sign-in was cancelled')
-        err.cancelled = true
-        return err
-      }
-      const promise = (async () => {
-        let start
-        try {
-          start = await target.startSignIn(harnessId)
-        } catch (err) {
-          // A relay already running is one the human abandoned (or a modal
-          // reopened): stop the stale attempt, then start fresh - the new
-          // CLI's own login server is the one that must answer the browser.
-          if (err?.status !== 409) throw err
-          await target.stopSignIn(harnessId)
-          await new Promise((r) => setTimeout(r, 400))
-          if (cancelled) throw cancelledError()
-          start = await target.startSignIn(harnessId)
-        }
-        if (cancelled) throw cancelledError()
-        const first = start?.result ?? start
-        onBeat?.(first)
-        if (first?.done) {
-          await refreshCapabilities()
-          return first
-        }
-        return await new Promise((resolve, reject) => {
-          let misses = 0
-          let lastError = null
-          const poll = setInterval(async () => {
-            let view = null
-            try {
-              view = await target.signInView(harnessId)
-            } catch (err) {
-              // A single dropped read heals; only a relay whose view
-              // cannot be read at all, over and over, is a failure.
-              misses += 1
-              lastError = err
-              if (misses >= SIGNIN_POLL_MISSES) {
-                clearInterval(poll)
-                reject(
-                  lastError ??
-                    new Error('The sign-in stopped answering - try again.'),
-                )
-              }
-              return
-            }
-            misses = 0
-            onBeat?.(view)
-            if (view?.done) {
-              clearInterval(poll)
-              await refreshCapabilities()
-              resolve(view)
-            }
-          }, 800)
-          const stop = () => {
-            clearInterval(poll)
-            reject(cancelledError())
-          }
-          // A cancel that arrived before the poll existed (the modal
-          // unmounted while startSignIn was still in flight).
-          if (cancelled) stop()
-          else stopPoll = stop
-        })
-      })()
-      return {
-        promise,
-        cancel: () => {
-          cancelled = true
-          stopPoll?.()
-        },
-      }
-    },
+    (harnessId, { onBeat, deviceId = null } = {}) =>
+      relayAppSignIn(api.device(deviceId), harnessId, { onBeat, onSettled: refreshCapabilities }),
     [api, refreshCapabilities],
   )
 

@@ -7,6 +7,7 @@ import '@fontsource/geist-mono/400.css'
 import 'katex/dist/katex.min.css'
 import './privacy.css'
 import App from './App.jsx'
+import RootBoundary from './RootBoundary.jsx'
 import { restoreBootPrefs } from './settings.js'
 import { openLinksOutside } from './platform.js'
 import { startUpdateChecks } from './updates.js'
@@ -22,6 +23,8 @@ startUpdateChecks()
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <App />
+    <RootBoundary>
+      <App />
+    </RootBoundary>
   </StrictMode>,
 )

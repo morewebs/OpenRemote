@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive,
   DotsThree,
@@ -37,9 +37,10 @@ import SidebarFooter from './SidebarFooter.jsx'
 import { useConsole } from './state/console.jsx'
 import { chatStatus } from './state/reducer.js'
 import { attentionTitle, needsYou } from './needs-you.js'
-import { duplicatedNames, folderless, heldStates, projectFor, projectIndex, projectLine, projectName, sections, unreadProjects, waitingProjects } from './projects.js'
+import { duplicatedNames, folderless, heldStates, projectFor, projectIndex, projectLine, projectName, projectWorkspace, sections, unreadProjects, waitingProjects } from './projects.js'
 import { activeSessions } from './archive.js'
-import { deviceName, sessionsForMode } from './cloud.js'
+import { deviceName, machinePickerItems, sessionsForMode, signedIn } from './cloud.js'
+import { usePhoneProjects } from './use-phone-projects.js'
 import { hasTauri, isMobile } from './platform.js'
 import { CHAT_DRAG_TYPE, acceptsChatDrop, chatDragPayload } from './split.js'
 import { setSidebarDraggedChat } from './workspace-layout.js'
@@ -80,6 +81,7 @@ const COPY_NOTE_MS = 4000
 // No overlay, as one stable value: a fresh object here would rebuild the rows
 // memo on every render of a sidebar with no rename in flight.
 const NO_TITLES = {}
+const NO_MACHINES = []
 const PINNED = 'pinned'
 const PROJECT_DRAG_TYPE = 'application/x-openremote-project'
 const projectGroup = (id) => `project:${id}`
@@ -162,13 +164,56 @@ export default function Sidebar({
   onRenameChat = null,
   renamedTitles = NO_TITLES,
 }) {
-  const { connection, sessions, chats, devices, thisDevice, projects, projectsAnswered, sessionsAnswered, capabilities, removeProject, archived, setChatArchived, deleteChat, api, reconnecting } = useConsole()
+  const { connection, sessions, chats, cloud, devices, devicesAnswered, thisDevice, projects: localProjects, projectsAnswered: localProjectsAnswered, sessionsAnswered, capabilities, removeProject, archived, setChatArchived, deleteChat, api, reconnecting } = useConsole()
+  const phoneCloud = isMobile && !web && mode === 'cloud'
+  const phoneMachines = useMemo(() => {
+    if (!phoneCloud || !signedIn(cloud)) return NO_MACHINES
+    // Keep group order stable when a computer reconnects.
+    const machines = new Map(machinePickerItems(devices, thisDevice, { phone: true })
+      .filter(machine => typeof machine.id === 'string' && machine.id)
+      .map(machine => [machine.id, machine]))
+    return [...machines.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+  }, [phoneCloud, cloud?.state, devices, thisDevice])
+  const catalogs = usePhoneProjects({
+    api,
+    machines: phoneMachines,
+    accountId: phoneCloud && signedIn(cloud) ? cloud.account?.id : null,
+    enabled: open && connection.state === 'connected',
+  })
+  const projects = useMemo(() => phoneCloud ? catalogs.flatMap(catalog => catalog.projects ?? []) : localProjects,
+    [phoneCloud, catalogs, localProjects])
+  const projectsAnswered = phoneCloud
+    ? catalogs.length > 0 && catalogs.every(catalog => catalog.projects)
+    : localProjectsAnswered
+  let phoneProjectNotice = null
+  if (phoneCloud) {
+    if (!signedIn(cloud)) {
+      phoneProjectNotice = cloud ? 'Sign in to see projects from your computer.' : 'Checking your Cloud connection…'
+    } else if (!phoneMachines.length) {
+      phoneProjectNotice = devicesAnswered && cloud.state === 'online'
+        ? 'No computers are available for projects.' : 'Connecting to your computers…'
+    }
+  }
+  const catalogById = useMemo(() => new Map(catalogs.map(catalog => [catalog.id, catalog])), [catalogs])
+  const catalogNotices = catalogs.flatMap(catalog => {
+    const name = catalog.name || 'Computer'
+    if (!catalog.online || connection.state !== 'connected') return [{
+      id: catalog.id,
+      text: catalog.projects ? `${name} is unavailable. Showing its last project list.` : `${name} projects are unavailable.`,
+    }]
+    if (catalog.failed) return [{
+      id: catalog.id,
+      text: `Could not ${catalog.projects ? 'refresh' : 'load'} ${name} projects. Retrying…`,
+    }]
+    return []
+  })
+  const newChatInProject = (project) => onNewChatIn?.(project.remoteProjectId ?? project.id, project.projectMachine ?? null)
   // The views enabled plugins add: the Plugins group's tiles. A project's
   // plugin shows its tiles only while the user is in that project - a chat
   // of it, or one of the plugin's own views - as its tools ride only that
   // project's chats.
   const pluginHost = usePlugins()
-  const contextProject = frontProject(active, { sessions, projects, viewInfo: pluginHost?.viewInfo })
+  const contextProject = frontProject(active, { sessions, projects: localProjects, viewInfo: pluginHost?.viewInfo })
   const pluginViews = pluginHost?.viewsFor(contextProject) ?? []
   const privacy = usePrivacyMode()
   const [query, setQuery] = useState('')
@@ -289,15 +334,21 @@ export default function Sidebar({
         synced: Boolean(session.executor),
         // The device that runs it, which is where its projects live.
         executor: session.executor ?? null,
+        projectMachine: phoneCloud ? session.executor : null,
         // The chat that started this one, when its agent did.
         parent: session.parent?.chat ?? null,
         spawnedAt: session.parent?.spawned_at ?? 0,
       }
     })
-  }, [sessions, archived, chats, mode, devices, thisDevice, renamedTitles])
+  }, [sessions, archived, chats, mode, devices, thisDevice, renamedTitles, phoneCloud])
 
   const placeOf = useGitPlaces(web ? null : api, rows.filter((row) => !row.device).map((row) => row.workspace))
-  const orderedProjects = useMemo(() => orderProjects(projects, rows, projectPreferences), [projects, rows, projectPreferences])
+  const orderedProjects = useMemo(() => {
+    const ordered = orderProjects(projects, rows, projectPreferences)
+    if (!phoneCloud) return ordered
+    const rank = new Map(phoneMachines.map((machine, i) => [machine.id, i]))
+    return ordered.sort((a, b) => rank.get(a.projectMachine) - rank.get(b.projectMachine))
+  }, [projects, rows, projectPreferences, phoneCloud, phoneMachines])
   const filtered = useMemo(() => filterProjectRows(orderedProjects, rows, query, projectFilter), [orderedProjects, rows, query, projectFilter])
   const visible = useMemo(() => [...filtered.rows].sort((a, b) => b.updatedAt - a.updatedAt), [filtered.rows])
   const searching = Boolean(query.trim() || projectFilter)
@@ -390,7 +441,7 @@ export default function Sidebar({
   const pinnedIn = useMemo(() => {
     const counts = new Map()
     for (const row of pinned) {
-      const project = folders.get(row.workspace)
+      const project = folders.get(projectWorkspace(row))
       if (project) counts.set(project.id, (counts.get(project.id) ?? 0) + 1)
     }
     return counts
@@ -400,7 +451,7 @@ export default function Sidebar({
   // lead carries its workers (oldest first). A worker whose lead is archived,
   // filtered out, pinned, waiting, or in a different project stands on its
   // own. The Pinned and Needs you sections contain just the named rows.
-  const nest = useMemo(() => nestTeams(regular, (row) => folders.get(row.workspace)), [regular, folders])
+  const nest = useMemo(() => nestTeams(regular, (row) => folders.get(projectWorkspace(row))), [regular, folders])
   // An arrangement can put a chat below the page or back inside a folded
   // team. Reveal just that branch rather than opening every hidden chat.
   const revealedBranch = new Set()
@@ -471,10 +522,11 @@ export default function Sidebar({
     const at = orderedProjects.findIndex(p => p.id === project.id)
     const canMove = delta => {
       const neighbor = orderedProjects[at + delta]
-      return !searching && Boolean(neighbor) && projectPreferences.pins.includes(neighbor.id) === pinned
+      return !searching && Boolean(neighbor) && neighbor.projectMachine === project.projectMachine &&
+        projectPreferences.pins.includes(neighbor.id) === pinned
     }
     return [
-      { label: 'New chat', icon: <Plus size={14} />, disabled: folderIsGone || !onNewChatIn, onSelect: () => onNewChatIn?.(project.id) },
+      { label: 'New chat', icon: <Plus size={14} />, disabled: folderIsGone || !onNewChatIn, onSelect: () => newChatInProject(project) },
       { label: pinned ? 'Unpin' : 'Pin', icon: pinned ? <PushPinSlash size={14} /> : <PushPin size={14} />, onSelect: () => arrangeProjects(current => ({ ...current, pins: togglePin(current.pins, project.id) })) },
       { label: 'Move up', icon: <ArrowUp size={14} />, disabled: !canMove(-1), onSelect: () => arrangeProjects(current => moveProject(orderedProjects, project.id, -1, current)) },
       { label: 'Move down', icon: <ArrowDown size={14} />, disabled: !canMove(1), onSelect: () => arrangeProjects(current => moveProject(orderedProjects, project.id, 1, current)) },
@@ -518,8 +570,7 @@ export default function Sidebar({
           onSelect: () => collapseOthers(project.id),
         },
       ] },
-      { divider: true },
-      {
+      ...(!phoneCloud ? [{ divider: true }, {
         label: 'Remove project',
         icon: <TrashSimple size={14} />,
         hint: 'Chats stay',
@@ -530,7 +581,7 @@ export default function Sidebar({
           // confirmation after that hand-back, so Escape can keep the project.
           requestAnimationFrame(() => document.querySelector(`[data-project-id="${CSS.escape(project.id)}"] .sb-unregister`)?.focus())
         },
-      },
+      }] : []),
     ]
   }
 
@@ -572,13 +623,15 @@ export default function Sidebar({
   // The projects the daemon no longer lists are forgotten, so their ids cannot
   // fold a different project that takes the same id later.
   useEffect(() => {
+    // On the phone a missing catalog can mean an unavailable machine, not a deletion.
+    if (phoneCloud) return
     setCollapsed((current) => {
       const kept = pruneCollapsedProjects(current, projects, projectsAnswered)
       if (kept === current) return current
       storeCollapsed(kept)
       return kept
     })
-  }, [projects, projectsAnswered])
+  }, [projects, projectsAnswered, phoneCloud])
 
   // The keyboard's walk through the list goes in the order it reads: the
   // chats that need the user first, then pins, each open project's chats,
@@ -590,7 +643,7 @@ export default function Sidebar({
   const planFor = (group, key, items, page) =>
     planList(arrangeChatRows(items, chatOrders[`${mode}:${group}`]), {
       page,
-      expanded: searching || showAll.has(key),
+      expanded: phoneCloud || searching || showAll.has(key),
       keep: (row) => row.id === active || revealedBranch.has(row.id),
     })
   const flatPlan = planFor('flat', 'flat', grouped.flat, CHATS_PAGE)
@@ -878,7 +931,7 @@ export default function Sidebar({
 
   const pinChat = (row) => {
     const unpin = pins.includes(row.id)
-    const project = folders.get(row.workspace)
+    const project = folders.get(projectWorkspace(row))
     setPins((current) => togglePin(current, row.id))
     setRevealedChat(unpin ? row.id : null)
     if (unpin && !waitingIds.has(row.id) && project && folded(project.id)) toggleProject(project.id)
@@ -975,7 +1028,7 @@ export default function Sidebar({
   // A drop on a project head (or the Chats title, for none): the row being
   // dragged moves there, asked first, when it is a chat this computer runs
   // and it is not already there.
-  const canDropIntoProject = (e, project) => !web && projectsAnswered && (!project || !folderless(project)) &&
+  const canDropIntoProject = (e, project) => !web && !phoneCloud && projectsAnswered && (!project || !folderless(project)) &&
     acceptsChatDrop(e.dataTransfer?.types) && draggedRow && dropMoves(projects, draggedRow, project, move.accessOf(draggedRow))
   const dropTarget = (project, key) => ({
     onDragOver: (e) => {
@@ -1121,7 +1174,7 @@ export default function Sidebar({
       // state: the row asks, the picker names the target, and the route does it.
       // Only offered once the projects list has answered - before that the picker
       // could only say "No project" and a move would be a guess.
-      ...(projectsAnswered && !web
+      ...((phoneCloud ? catalogById.get(row.executor)?.projects : projectsAnswered) && !web
         ? [
             {
               label: 'Move to project',
@@ -1353,8 +1406,8 @@ export default function Sidebar({
               screen together. A summary here that could act would be an
               approvals panel built out of a row, without any of that. */}
           {row.question && <span className="chat-question pv">{row.question}</span>}
-          {group === PINNED && !row.device && folders.has(row.workspace) && (
-            <span className="chat-project-name pv" title={row.workspace}>{projectName(folders.get(row.workspace))}</span>
+          {group === PINNED && !row.device && folders.has(projectWorkspace(row)) && (
+            <span className="chat-project-name pv" title={row.workspace}>{projectName(folders.get(projectWorkspace(row)))}</span>
           )}
           {(() => {
             const place = !row.device && row.workspace ? placeWords(placeOf(row.workspace)) : null
@@ -1646,12 +1699,14 @@ export default function Sidebar({
             </button>
           )}
         </div>
-        {grouped.projects.length === 0 && !searching && (
+        {phoneProjectNotice && <p className="sb-empty" role="status">{phoneProjectNotice}</p>}
+        {catalogNotices.map(notice => <p key={notice.id} className="sb-empty" role="status">{notice.text}</p>)}
+        {!phoneProjectNotice && catalogNotices.length === 0 && grouped.projects.length === 0 && !searching && (
           <p className="sb-empty">
             {projectsAnswered ? 'No projects yet.' : 'Loading your projects…'}
           </p>
         )}
-        {grouped.projects.map(({ project, items }) => {
+        {grouped.projects.map(({ project, items }, index) => {
           const isCollapsed = folded(project.id)
           const plan = projectPlans.get(project.id)
           const pinnedCount = pinnedIn.get(project.id) ?? 0
@@ -1666,9 +1721,10 @@ export default function Sidebar({
           // point at, so the head says what it is.
           const folderIsGone = folderless(project)
           const shownName = folderIsGone ? 'A project with no folder' : name
+          const startsMachine = project.projectMachine && grouped.projects[index - 1]?.project.projectMachine !== project.projectMachine
           const duplicated = sharedNames.has(name)
           const nameSuffix = duplicated ? project.folders?.[0] : null
-          const isArmed = rowIsArmed(armed, project.id)
+          const isArmed = !phoneCloud && rowIsArmed(armed, project.id)
           const isPinned = projectPreferences.pins.includes(project.id)
           const canDragProject = !isMobile && !isArmed && !searching && orderedProjects.some(other =>
             other.id !== project.id && projectPreferences.pins.includes(other.id) === isPinned)
@@ -1680,9 +1736,11 @@ export default function Sidebar({
           // so the fold never hides a failure.
           const held = projectLine({ chats: pinnedCount + items.reduce((n, row) => n + 1 + teamSize(row), 0), waiting: waitingIn.get(project.id) ?? 0, ...heldStates(items.flatMap(withTeam)) }, { collapsed: isCollapsed })
           return (
+            <Fragment key={project.id}>
+            {startsMachine && <p className="sb-empty pv">Projects on {catalogById.get(project.projectMachine)?.name || 'computer'}</p>}
             <section
-              key={project.id}
               data-project-id={project.id}
+              data-project-machine={project.projectMachine}
               data-menu-open={menu?.projectId === project.id ? 'true' : undefined}
               data-insertion={projectDrag?.target === project.id ? projectDrag.side : undefined}
               data-project-dragging={projectDrag?.id === project.id ? 'true' : undefined}
@@ -1798,7 +1856,7 @@ export default function Sidebar({
                     className="sb-project-new"
                     title={`New chat in ${shownName}`}
                     aria-label={`New chat in ${shownName}`}
-                    onClick={() => onNewChatIn?.(project.id)}
+                    onClick={() => newChatInProject(project)}
                   >
                     <Plus size={20} weight="bold" />
                   </button>
@@ -1809,7 +1867,7 @@ export default function Sidebar({
                   {items.length === 0 && (
                     <p className="sb-empty sb-project-empty">
                       {folderIsGone
-                        ? "This project's folder is gone. Remove the project to clear it."
+                        ? (phoneCloud ? "This project's folder is gone." : "This project's folder is gone. Remove the project to clear it.")
                         : pinnedCount > 0
                           ? 'Pinned chats are shown above.'
                           : query.trim()
@@ -1824,6 +1882,7 @@ export default function Sidebar({
                 </div>
               )}
             </section>
+            </Fragment>
           )
         })}
 
@@ -1848,7 +1907,7 @@ export default function Sidebar({
             second sentence about nothing. */}
         {!searching && grouped.projects.length > 0 && grouped.flat.length === 0 && rows.length > 0 && (
           <p className="sb-empty">
-            {pinned.some((row) => !folders.has(row.workspace)) ? 'Pinned chats are shown above.' : sessionsAnswered ? 'No chats outside projects.' : 'Loading your chats…'}
+            {pinned.some((row) => !folders.has(projectWorkspace(row))) ? 'Pinned chats are shown above.' : sessionsAnswered ? 'No chats outside projects.' : 'Loading your chats…'}
           </p>
         )}
         {flatPlan.shown.map((row) => chatRow(row, 'flat'))}
