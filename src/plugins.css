@@ -618,6 +618,49 @@ html[data-reduce-motion] .pg-stage {
   font-variant-numeric: tabular-nums;
 }
 
+.pg-new-options {
+  margin-inline-start: auto;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.pg-new-options-row {
+  display: flex;
+}
+
+.pg-new-options summary {
+  min-height: 34px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  text-align: end;
+}
+
+.pg-new-options summary:hover {
+  color: var(--text-1);
+  background: var(--bg-hover);
+}
+
+.pg-new-options label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  color: var(--text-1);
+  cursor: pointer;
+}
+
+.pg-new-options input {
+  accent-color: var(--accent);
+}
+
+.pg-new-options fieldset {
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+}
+
 .pg-expand-btn {
   display: inline-flex;
   align-items: center;

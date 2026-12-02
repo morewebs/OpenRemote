@@ -36,6 +36,11 @@ composer button whose pages ask its program, and its own install and
 update of the tool it drives (its `DESIGN.md` says why each part is the
 way it is).
 
+To feature a plugin in Discover's NEW! section, add the `new` keyword to
+its entry in the official OpenRemote-plugins catalog. Remove the keyword
+to take it out of NEW! without removing it from Discover. If no official
+entries are featured, the section is omitted.
+
 The protocol a plugin's code speaks is in [protocol.md](protocol.md); the
 JavaScript API is in [js-api.md](js-api.md); a harness driver's contract
 is in [../harness-plugins.md](../harness-plugins.md).

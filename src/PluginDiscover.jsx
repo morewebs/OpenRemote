@@ -16,6 +16,8 @@ import { useConsole } from './state/console.jsx'
 import LoadingIndicator from './LoadingIndicator.jsx'
 import PickerMenu from './PickerMenu.jsx'
 import PluginCard from './PluginCard.jsx'
+import PluginNewSection from './PluginNewSection.jsx'
+import { newPluginEntries } from './plugin-new.js'
 import PluginDetailModal from './PluginDetailModal.jsx'
 import {
   entriesWithSharedTitles,
@@ -87,6 +89,7 @@ export default function PluginDiscover({ onInstall, toolbarHost, active }) {
   }, [])
 
   const all = catalog?.entries ?? EMPTY_CATALOG
+  const featured = useMemo(() => newPluginEntries(all), [all])
   const sharedTitles = useMemo(() => entriesWithSharedTitles(all), [all])
   const on = (marketplaces ?? []).filter((m) => m.enabled)
   const failed = on.filter((m) => m.error && !dismissedErrors.has(m.name))
@@ -341,6 +344,12 @@ export default function PluginDiscover({ onInstall, toolbarHost, active }) {
           {all.length === 0 && fetching.length > 0 && (
             <LoadingIndicator label="Reading marketplace catalogs" />
           )}
+          <PluginNewSection
+            entries={featured}
+            sharedTitles={sharedTitles}
+            onInstall={onInstall}
+            onInspect={setInspectedEntry}
+          />
           {groups.map((group) => {
             const isExpanded = expandedCategories.has(group.category)
             const sliced = isExpanded ? group.entries : group.entries.slice(0, 6)
