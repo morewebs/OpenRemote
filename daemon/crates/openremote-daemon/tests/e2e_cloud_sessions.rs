@@ -138,7 +138,7 @@ async fn laptops_that_are_never_online_together_meet_through_a_machine() {
     let ws = workspace(Some("plain"));
     let id;
     {
-        let (first, _) = device(&cloud, "laptop-1").await;
+        let (first, first_id) = device(&cloud, "laptop-1").await;
         make_machine(&first, &machine, &machine_id).await;
         until("laptop-1 sees the machine", || {
             common::cloud::sees(&first, &machine_id, "online", json!(true))
@@ -167,6 +167,14 @@ async fn laptops_that_are_never_online_together_meet_through_a_machine() {
             "turn.completed",
             1,
         )
+        .await;
+
+        // Dropping the HTTP test handle does not stop the in-process daemon.
+        let signed_out = call(&first, "POST", "/cloud/signout", None).await;
+        assert_eq!(signed_out.status, 200, "{}", signed_out.raw);
+        until("laptop-1 is offline on the machine", || {
+            common::cloud::sees(&machine, &first_id, "online", json!(false))
+        })
         .await;
     }
 

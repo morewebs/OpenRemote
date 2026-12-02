@@ -109,6 +109,9 @@ struct Inbound {
 struct State {
     peers: HashMap<DeviceId, Peer>,
     links: HashMap<DeviceId, Link>,
+    /// When the current HS1 was sent. Concurrent callers wait on the same
+    /// retry instead of replacing the pending Noise state with another HS1.
+    handshake_sent: HashMap<DeviceId, tokio::time::Instant>,
     waiters: HashMap<DeviceId, Vec<oneshot::Sender<()>>>,
     calls: HashMap<(DeviceId, u32), Call>,
     inbound: HashMap<(DeviceId, u32), Inbound>,
@@ -525,7 +528,7 @@ impl Mesh {
     }
 
     async fn attempt_links(&self, peer: DeviceId) -> Result<(), MeshError> {
-        for attempt in 0..LINK_ATTEMPTS {
+        for _ in 0..LINK_ATTEMPTS {
             let rx = {
                 let mut st = self.state();
                 if st.links.get(&peer).is_some_and(Link::is_up) {
@@ -541,13 +544,18 @@ impl Mesh {
                 let (tx, rx) = oneshot::channel();
                 st.waiters.entry(peer).or_default().push(tx);
                 if link::initiates(self.me, peer) {
-                    let restart = attempt > 0 || !st.links.contains_key(&peer);
+                    let now = tokio::time::Instant::now();
+                    let restart = st
+                        .handshake_sent
+                        .get(&peer)
+                        .is_none_or(|sent| now.duration_since(*sent) >= LINK_ATTEMPT);
                     if restart {
                         let prologue = link::prologue(&self.account, self.me, peer);
                         if let Ok((link, hs1)) =
                             link::initiate(&self.private, &info.pubkey, &prologue, &self.hello())
                         {
                             st.links.insert(peer, link);
+                            st.handshake_sent.insert(peer, now);
                             let _ = self.out.send((peer, hs1));
                         }
                     }
@@ -699,6 +707,7 @@ impl Mesh {
                 };
                 match link::complete(pending, body) {
                     Ok((up, _hello)) => {
+                        st.handshake_sent.remove(&from);
                         st.links.insert(from, up);
                         for waiter in st.waiters.remove(&from).unwrap_or_default() {
                             let _ = waiter.send(());
@@ -711,7 +720,14 @@ impl Mesh {
             }
             MSG => {
                 let mut st = self.state();
-                let opened = st.links.get_mut(&from).map(|l| l.open(body));
+                // The previous transport may still have frames in flight.
+                // They cannot be read with a pending handshake, and must not
+                // discard it before its answer arrives.
+                let opened = st
+                    .links
+                    .get_mut(&from)
+                    .filter(|link| link.is_up())
+                    .map(|link| link.open(body));
                 match opened {
                     Some(Ok(plaintext)) => {
                         drop(st);
@@ -950,6 +966,7 @@ fn reclaim_expired(inbound: &mut HashMap<(DeviceId, u32), Inbound>, now: Instant
 /// Drops a peer's link and fails everything in flight with it.
 fn fail_peer(st: &mut State, peer: DeviceId, _why: &str) {
     st.links.remove(&peer);
+    st.handshake_sent.remove(&peer);
     // A waiter is waiting for a link that will not come up: drop it rather
     // than leave the sender behind. The attempt window goes too, so the next
     // nudge starts a fresh attempt instead of being coalesced into this one.
@@ -2079,6 +2096,73 @@ mod tests {
             !st.attempts.contains_key(&peer),
             "and the window closed, so the next nudge starts a fresh attempt"
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn concurrent_requests_retry_the_handshake_once_per_window() {
+        let (mut mesh, mut out, dir) = mesh_over(Arc::new(Nop));
+        mesh.me = DeviceId::from_bytes([1; 16]);
+        let peer = DeviceId::from_bytes([2; 16]);
+        let keys = || {
+            snow::Builder::new(crate::identity::NOISE_PARAMS.parse().unwrap())
+                .generate_keypair()
+                .unwrap()
+        };
+        let local = keys();
+        let remote = keys();
+        mesh.private = local.private;
+        {
+            let mut st = mesh.state();
+            let mut info = listed(peer);
+            info.pubkey = remote.public;
+            st.peers.insert(peer, info);
+            st.online.insert(peer);
+        }
+
+        let mesh = Arc::new(mesh);
+        let mut first = std::pin::pin!(mesh.ensure_link(peer));
+        let mut second = std::pin::pin!(mesh.ensure_link(peer));
+        assert!(futures_util::poll!(&mut first).is_pending());
+        assert!(futures_util::poll!(&mut second).is_pending());
+        let (to, initial) = out.try_recv().unwrap();
+        assert_eq!((to, initial[0]), (peer, HS1));
+        assert_eq!(mesh.state().waiters[&peer].len(), 2);
+        assert!(
+            out.try_recv().is_err(),
+            "both callers share the initial handshake"
+        );
+
+        // The initial frame got no answer. Both callers have a retry due,
+        // but a second HS1 now would replace the first retry's Noise state.
+        tokio::time::advance(LINK_ATTEMPT + Duration::from_millis(1)).await;
+        assert!(futures_util::poll!(&mut first).is_pending());
+        assert!(futures_util::poll!(&mut second).is_pending());
+        let (to, retry) = out.try_recv().unwrap();
+        assert_eq!((to, retry[0]), (peer, HS1));
+        assert!(out.try_recv().is_err(), "both callers share the retry too");
+
+        let prologue = link::prologue(&mesh.account, mesh.me, peer);
+        let (_, _, answer) = link::respond(
+            &remote.private,
+            &local.public,
+            &prologue,
+            &retry[1..],
+            b"peer",
+        )
+        .unwrap();
+        let (mut previous, _, _) = link::respond(
+            &remote.private,
+            &local.public,
+            &prologue,
+            &initial[1..],
+            b"peer",
+        )
+        .unwrap();
+        mesh.on_frame(peer, &previous.seal(b"old transport frame").unwrap());
+        mesh.on_frame(peer, &answer);
+        first.await.unwrap();
+        second.await.unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A nudging device may send as fast as it likes. Without coalescing every
