@@ -278,7 +278,7 @@ function InstalledPlugins({ onUpdate, onReview }) {
             {pending.map((g) => (
               <div className="pn-row pg-found" key={g.id}>
                 <div className="pg-main">
-                  <PluginIcon name={g.name} id={g.id} category={entries.get(g.id)?.category} />
+                  <PluginIcon name={g.name} id={g.id} category={entries.get(g.id)?.category} icon={entries.get(g.id)?.icon_data_url} />
                   <div>
                     <div className="pn-name">
                       {pluginTitle(g.name)}
@@ -372,6 +372,7 @@ function InstalledPlugins({ onUpdate, onReview }) {
                     name={p.name}
                     id={p.id}
                     category={entry?.category}
+                    icon={entry?.icon_data_url}
                     size={36}
                   />
                   <div>

@@ -41,6 +41,14 @@ its entry in the official OpenRemote-plugins catalog. Remove the keyword
 to take it out of NEW! without removing it from Discover. If no official
 entries are featured, the section is omitted.
 
+To use your own plugin logo, add `"icon": "./my-plugin/icon.png"` to the
+entry's `metadata.openremote` object. The path is relative to the marketplace
+root, not the plugin's source folder or `pluginRoot`. Use a PNG up to 128 KiB
+and 1024 × 1024 pixels. OpenRemote reads it from the cached checkout, never
+from an external URL. Missing or unusable images use the normal fallback.
+To change or remove artwork, update the file or field in the marketplace and
+refresh the catalog. Catalogs added as a bare JSON URL cannot supply logos.
+
 The protocol a plugin's code speaks is in [protocol.md](protocol.md); the
 JavaScript API is in [js-api.md](js-api.md); a harness driver's contract
 is in [../harness-plugins.md](../harness-plugins.md).

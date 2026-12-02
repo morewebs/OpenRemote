@@ -25,6 +25,7 @@ import {
   TestTube,
   Wrench,
 } from '@phosphor-icons/react'
+import { useState } from 'react'
 import { HarnessMark } from './brand-marks.jsx'
 import { PLUGIN_LOGO_PATHS } from './plugin-logo-paths.js'
 import { resolvePluginMark } from './plugins.js'
@@ -91,16 +92,21 @@ const CATEGORY_ICONS = {
   utilities: Wrench,
 }
 
-export default function PluginIcon({ name, id, category, size = 36 }) {
+export default function PluginIcon({ name, id, category, icon, size = 36 }) {
+  const [failedIcon, setFailedIcon] = useState(null)
+  const catalogMark = typeof icon === 'string' && icon.startsWith('data:image/png;base64,') && icon !== failedIcon
+    ? icon
+    : null
   const categoryKey = (category ?? '').trim().toLowerCase()
   const categoryIcon = Object.hasOwn(CATEGORY_ICONS, categoryKey) ? CATEGORY_ICONS[categoryKey] : PuzzlePiece
-  const brandMark = resolvePluginMark(PLUGIN_MARKS, id, name)
+  const brandMark = catalogMark ?? resolvePluginMark(PLUGIN_MARKS, id, name)
   const Mark = brandMark ?? categoryIcon
   const glyphSize = Math.max(14, Math.round(size * (brandMark ? 0.67 : 0.58)))
 
   let graphic
   if (typeof Mark === 'string') {
-    graphic = <img className="pg-icon-image" src={Mark} width={size} height={size} alt="" loading="lazy" />
+    graphic = <img className="pg-icon-image" src={Mark} width={size} height={size} alt="" loading="lazy"
+      onError={catalogMark ? () => setFailedIcon(catalogMark) : undefined} />
   } else if (Mark.path) {
     graphic = (
       <svg width={glyphSize} height={glyphSize} viewBox="0 0 24 24" fill="currentColor">

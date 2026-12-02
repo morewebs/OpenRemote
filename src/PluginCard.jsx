@@ -28,7 +28,7 @@ export function PluginCard({ entry, onInstall, onInspect, showSource = false }) 
         aria-describedby={describedBy}
         onClick={() => onInspect?.(entry)}
       >
-        <PluginIcon name={displayName} id={entry.id} category={entry.category} size={36} />
+        <PluginIcon name={displayName} id={entry.id} category={entry.category} icon={entry.icon_data_url} size={36} />
         <span className="pg-card-body">
           <span className="pg-card-name" id={id}>{displayName}</span>
           {entry.description && (

@@ -70,7 +70,7 @@ export function PluginDetailModal({ entry, onClose, onInstall }) {
         aria-label={displayName}
       >
         <header className="pg-detail-header">
-          <PluginIcon name={displayName} id={technicalId} category={entry.category} size={46} />
+          <PluginIcon name={displayName} id={technicalId} category={entry.category} icon={entry.icon_data_url} size={46} />
           <div className="pg-detail-identity">
             <h2>{displayName}</h2>
             {entry.author && <p>By {entry.author}</p>}

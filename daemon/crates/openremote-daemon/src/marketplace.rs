@@ -12,6 +12,8 @@
 //! under every relative source, archive downloads pinned by sha256 - is
 //! read too.
 
+mod icon;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -885,6 +887,8 @@ pub struct EntryView {
     pub author: Option<String>,
     pub category: Option<String>,
     pub tags: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon_data_url: Option<String>,
     pub homepage: Option<String>,
     pub source_kind: &'static str,
     pub from: String,
@@ -943,6 +947,7 @@ pub fn entry_views(
 ) -> Vec<EntryView> {
     let text = |v: &Value| v.as_str().map(String::from);
     let mut views = Vec::new();
+    let mut icons = icon::CatalogIcons::default();
     for entry in &catalog.entries {
         let Some(name) = entry["name"].as_str() else {
             continue;
@@ -1060,6 +1065,9 @@ pub fn entry_views(
             author,
             category: text(&entry["category"]),
             tags,
+            icon_data_url: files
+                .zip(entry["metadata"]["openremote"]["icon"].as_str())
+                .and_then(|(root, path)| icons.read(root, path)),
             homepage: web_link(text(&entry["homepage"])),
             source_kind: source.as_ref().map(EntrySource::kind).unwrap_or("unknown"),
             from: source
@@ -1388,6 +1396,38 @@ mod tests {
         );
         assert_eq!(by("local").homepage, None);
         assert_eq!(by("custom").homepage, None);
+    }
+
+    #[test]
+    fn discover_carries_a_repository_icon_but_not_one_from_a_catalog_link() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let root = tempfile::tempdir().unwrap();
+        let record = &presets(0)[0];
+        let catalog = Catalog {
+            name: record.name.clone(),
+            owner: None,
+            description: None,
+            plugin_root: Some("plugins".into()),
+            entries: vec![json!({
+                "name": "example", "source": "./example",
+                "metadata": {"openremote": {"icon": "./logo.png"}}
+            })],
+        };
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==";
+        std::fs::write(root.path().join("logo.png"), STANDARD.decode(png).unwrap()).unwrap();
+
+        let repo = entry_views(record, &catalog, Some(root.path()), &[], &[]);
+        assert_eq!(
+            repo[0].icon_data_url.as_deref(),
+            Some(format!("data:image/png;base64,{png}").as_str())
+        );
+        let link = entry_views(record, &catalog, None, &[], &[]);
+        assert!(
+            serde_json::to_value(&link[0])
+                .unwrap()
+                .get("icon_data_url")
+                .is_none()
+        );
     }
 
     #[test]
