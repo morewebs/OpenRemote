@@ -148,6 +148,7 @@ export default function Sidebar({
   web = false,
   onMode,
   onSelect,
+  machinesLabel = 'Machines',
   onSplit,
   onAddProject,
   onNewChatIn,
@@ -1588,7 +1589,7 @@ export default function Sidebar({
               onClick={() => onSelect('machines')}
             >
               <Desktop size={18} weight="duotone" />
-              Machines
+              {machinesLabel}
             </button>
           </div>
         </div>

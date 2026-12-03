@@ -7,7 +7,7 @@
 // another device would: through the account's relay, asking only what a peer
 // may ask a machine for.
 
-import { StrictMode, useEffect, useState } from 'react'
+import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource/inter/400.css'
 import '@fontsource/inter/500.css'
@@ -32,17 +32,18 @@ import SignInSurface from './web/SignInSurface.jsx'
 import PairedEntry from './web/PairedEntry.jsx'
 import { pairingRoute } from './web/paired-link.js'
 import RootBoundary from './RootBoundary.jsx'
-import { dashboardAccount, relayPopupCallback } from './web/dashboard-embed.js'
+import { dashboardContext, relayPopupCallback } from './web/dashboard-embed.js'
 import { configureIdentityScope } from './peer/identity.js'
 
 // Before first paint: the persisted reduce-motion, density and privacy mode,
 // so the page never flashes animated, mis-spaced or readable.
 restoreBootPrefs(document, window.location)
 openLinksOutside(document)
-function WebRoot({ embeddedAccount }) {
+function WebRoot({ embeddedAccount, dashboard }) {
   const [route, setRoute] = useState({ step: 'booting' })
   const [peer, setPeer] = useState(null)
   const [tokens, setTokens] = useState(null)
+  const sessionEpoch = useRef(0)
   const target = embeddedAccount ? PRODUCTION : cloudTarget({
     search: window.location.search,
     env: window.__OPENREMOTE_CLOUD__,
@@ -59,7 +60,7 @@ function WebRoot({ embeddedAccount }) {
       setPeer(link)
       const saved = loadDevice()
       let savedTokens = loadTokens()
-      if (!link || !saved || !savedTokens) {
+      if (dashboard?.machine || !link || !saved || !savedTokens) {
         setRoute({ step: 'signin' })
         return
       }
@@ -82,14 +83,14 @@ function WebRoot({ embeddedAccount }) {
     return () => {
       cancelled = true
     }
-  }, [target.api, target.issuer])
+  }, [target.api, target.issuer, dashboard?.machine])
 
   const linked = async (machine) => {
+    const epoch = sessionEpoch.current
     const link = peer ?? (await loadPeer())
     let savedTokens = loadTokens()
-    if (!link || !savedTokens) {
-      setRoute({ step: 'signin' })
-      return
+    if (epoch !== sessionEpoch.current || !link || !savedTokens) {
+      return false
     }
     setPeer(link)
     try {
@@ -100,15 +101,18 @@ function WebRoot({ embeddedAccount }) {
         name: browserDeviceName(),
       })
     } catch {
-      setRoute({ step: 'signin' })
-      return
+      return false
     }
+    savedTokens = loadTokens()
+    if (epoch !== sessionEpoch.current || !savedTokens) return false
     saveDevice({ id: machine.id, name: machine.name })
     setTokens(savedTokens)
     setRoute({ step: 'shell', machine })
+    return true
   }
 
   const signOut = () => {
+    sessionEpoch.current++
     clearTokens()
     clearDevice()
     peer?.close?.()
@@ -125,6 +129,7 @@ function WebRoot({ embeddedAccount }) {
           tokens={tokens}
           target={target}
           onSignOut={signOut}
+          openDevices={dashboard?.openDevices}
           composerScope={embeddedAccount ? `dashboard:${embeddedAccount}` : null}
         />
       </StrictMode>
@@ -133,7 +138,7 @@ function WebRoot({ embeddedAccount }) {
   return (
     <StrictMode>
       {route.step === 'booting' && <LoadingStatus full>Restoring your workspace...</LoadingStatus>}
-      {route.step === 'signin' && <SignInSurface onLinked={linked} embeddedAccount={embeddedAccount} />}
+      {route.step === 'signin' && <SignInSurface onLinked={linked} onSignOut={signOut} embeddedAccount={embeddedAccount} openDevices={dashboard?.openDevices} requestedMachine={dashboard?.machine} />}
       <Splash />
     </StrictMode>
   )
@@ -143,13 +148,14 @@ async function boot() {
   if (relayPopupCallback()) return
   const root = createRoot(document.getElementById('root'))
   try {
-    const embeddedAccount = await dashboardAccount()
+    const dashboard = await dashboardContext()
+    const embeddedAccount = dashboard?.account ?? null
     configureDashboardSession(embeddedAccount)
     configureIdentityScope(embeddedAccount)
     const pairing = !embeddedAccount && pairingRoute(window.location, window.history)
     root.render(
       <RootBoundary>
-        {pairing ? <PairedEntry pairing={pairing} /> : <WebRoot embeddedAccount={embeddedAccount} />}
+        {pairing ? <PairedEntry pairing={pairing} /> : <WebRoot embeddedAccount={embeddedAccount} dashboard={dashboard} />}
       </RootBoundary>,
     )
   } catch {

@@ -3,11 +3,12 @@
 export const DASHBOARD_ORIGIN = 'https://dash.moreweb.space'
 const READY = 'moreweb:openremote:ready'
 const INIT = 'moreweb:openremote:account'
+const REGISTERED_DEVICES = 'moreweb:openremote:devices'
 const POPUP_STATE = 'openremote-dashboard-popup'
 const STATE = /^[A-Za-z0-9_-]{22}$/
 const channelName = (state) => 'openremote-dashboard:' + state
 
-export function dashboardAccount(win = window, timeout = 10000) {
+export function dashboardContext(win = window, timeout = 10000) {
   if (win.parent === win) return Promise.resolve(null)
   return new Promise((resolve, reject) => {
     const receive = (event) => {
@@ -15,7 +16,15 @@ export function dashboardAccount(win = window, timeout = 10000) {
           event.data?.type !== INIT || typeof event.data.account !== 'string' ||
           !event.data.account || event.data.account.length > 200) return
       finish()
-      resolve(event.data.account)
+      resolve({
+        account: event.data.account,
+        // Only offer the action if this parent implements it. The web console
+        // and dashboard roll out separately and old pages may still be open.
+        openDevices: event.data.devicesPage === true
+          ? () => win.parent.postMessage({ type: REGISTERED_DEVICES }, DASHBOARD_ORIGIN)
+          : null,
+        machine: event.data.devicesPage === true && typeof event.data.machine === 'string' ? event.data.machine : null,
+      })
     }
     const timer = win.setTimeout(() => {
       finish()
@@ -26,7 +35,7 @@ export function dashboardAccount(win = window, timeout = 10000) {
       win.removeEventListener('message', receive)
     }
     win.addEventListener('message', receive)
-    win.parent.postMessage({ type: READY }, DASHBOARD_ORIGIN)
+    win.parent.postMessage({ type: READY, machineRoute: true }, DASHBOARD_ORIGIN)
   })
 }
 

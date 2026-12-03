@@ -29,7 +29,9 @@
 .web-signin-main { width: min(976px, 100%); padding: 58px 48px 48px; }
 .web-signin-panel { min-width: 0; }
 .web-signin-panel h1 { margin: 0; font-size: 28px; line-height: 1.3; font-weight: 600; letter-spacing: -.035em; }
-.web-signin-panel-heading { margin-bottom: 28px; }
+.web-signin-panel-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; margin-bottom: 28px; }
+.web-signin-management { display: inline-flex; align-items: center; min-height: 44px; padding: 0 2px; border: 0; background: none; color: var(--door-muted, var(--text-2)); font: inherit; font-size: 13px; text-underline-offset: 3px; cursor: pointer; }
+.web-signin-management:hover { color: var(--door-text, var(--text-1)); text-decoration: underline; }
 .web-signin-panel-heading p, .web-signin-account > p { margin: 8px 0 0; color: var(--door-muted); font-size: 14px; line-height: 1.6; }
 .web-signin-machines { list-style: none; margin: 0; padding: 0; border: 1px solid var(--door-line); border-radius: 12px; overflow: hidden; background: var(--door-surface); }
 .web-signin-machine + .web-signin-machine { border-top: 1px solid var(--door-line); }
@@ -73,6 +75,8 @@
 .web-signin-door h1 { font-size: 24px; }
 .web-signin-door > p { margin: 12px 0 0; color: var(--door-muted); font-size: 14px; line-height: 1.7; }
 .web-signin-door > .web-signin-primary { width: 100%; min-height: 42px; margin-top: 28px; }
+.web-signin-door > .web-signin-management { margin: 4px 12px 0 0; }
+.web-signin-door > .web-signin-management ~ .web-signin-door-note { margin-top: 8px; }
 .web-signin-door > .web-signin-door-note { margin-top: 20px; font-size: 12px; }
 .web-signin-door .web-loading { justify-content: flex-start; padding: 24px 0 0; }
 .web-signin-empty { display: flex; flex-direction: column; align-items: center; padding: 42px 28px; border: 1px solid var(--door-line); border-radius: 12px; background: var(--door-surface); text-align: center; }

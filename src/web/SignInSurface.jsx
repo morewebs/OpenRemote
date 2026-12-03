@@ -28,7 +28,7 @@ import LoadingStatus from './LoadingStatus.jsx'
 import { accountFetch } from './account-session.js'
 import TeamsView, { useTeams } from '../TeamsView.jsx'
 import { webTeamsRequest } from './teams-api.js'
-import { clearPending, clearTokens, loadPending, loadTokens, savePending, saveTokens } from './session.js'
+import { clearPending, loadPending, loadTokens, savePending, saveTokens } from './session.js'
 import { assertDashboardAccount, dashboardPopup } from './dashboard-embed.js'
 import './web-signin.css'
 
@@ -58,7 +58,7 @@ function MachineDisplay() {
   )
 }
 
-export default function SignInSurface({ onLinked, embeddedAccount }) {
+export default function SignInSurface({ onLinked, onSignOut, embeddedAccount, openDevices, requestedMachine }) {
   const [step, setStep] = useState('checking')
   const [machines, setMachines] = useState([])
   const [account, setAccount] = useState(null)
@@ -70,6 +70,8 @@ export default function SignInSurface({ onLinked, embeddedAccount }) {
   const [starting, setStarting] = useState(false)
   const [connecting, setConnecting] = useState(null)
   const started = useRef(false)
+  const attemptedMachine = useRef(false)
+  const pickEpoch = useRef(0)
   const signInPopup = useRef(null)
   useEffect(() => () => signInPopup.current?.close(), [])
   const target = useRef(embeddedAccount ? PRODUCTION : cloudTarget({ search: window.location.search, env: window.__OPENREMOTE_CLOUD__ }))
@@ -262,7 +264,10 @@ export default function SignInSurface({ onLinked, embeddedAccount }) {
   }
 
   const signOut = () => {
-    clearTokens()
+    pickEpoch.current++
+    attemptedMachine.current = false
+    onSignOut()
+    setConnecting(null)
     setMachines([])
     setAccount(null)
     setView('machines')
@@ -270,7 +275,7 @@ export default function SignInSurface({ onLinked, embeddedAccount }) {
     setStep('intro')
   }
 
-  const pick = async (machine) => {
+  const pick = useCallback(async (machine) => {
     if (connecting) return
     // The link first, then the machine: a build without the link cannot reach
     // any machine, and saying which of the two is missing is the difference
@@ -282,11 +287,31 @@ export default function SignInSurface({ onLinked, embeddedAccount }) {
     const refusalFor = pickRefusal(machine)
     if (refusalFor) setProblem(refusalFor)
     else {
+      const epoch = ++pickEpoch.current
       setProblem(null)
       setConnecting(machine.id)
-      try { await onLinked(machine) } finally { setConnecting(null) }
+      try {
+        if (!await onLinked(machine)) throw new Error('Could not link')
+      } catch {
+        if (epoch === pickEpoch.current) {
+          setProblem(openDevices ? 'Could not open this cloud machine. Try again, or go back to Devices.' : 'Could not open this cloud machine. Try again.')
+        }
+      } finally {
+        if (epoch === pickEpoch.current) setConnecting(null)
+      }
     }
-  }
+  }, [connecting, linking, onLinked, openDevices])
+
+  const requested = requestedMachine ? machines.find((candidate) => candidate.id === requestedMachine) : null
+  useEffect(() => {
+    if (!requestedMachine || step !== 'devices' || attemptedMachine.current) return
+    attemptedMachine.current = true
+    // The parent supplies a destination, never permission to use it. Match
+    // against the authenticated account's live registry and apply the same
+    // checks as a normal machine click before calling the secure peer layer.
+    if (!requested) setProblem('This cloud machine is not available on your OpenRemote account.')
+    else void pick(requested)
+  }, [requestedMachine, step, requested, pick])
 
   return (
     <div className="web-signin">
@@ -296,8 +321,8 @@ export default function SignInSurface({ onLinked, embeddedAccount }) {
           <span>OpenRemote</span>
         </div>
         <nav className="web-signin-nav" aria-label="Main navigation">
-          <button type="button" aria-current={view === 'machines' ? 'page' : undefined} onClick={() => setView('machines')}>
-            <Desktop size={18} aria-hidden="true" />Machines
+          <button type="button" aria-current={!openDevices && view === 'machines' ? 'page' : undefined} onClick={openDevices || (() => setView('machines'))}>
+            <Desktop size={18} aria-hidden="true" />{openDevices ? 'Devices' : 'Machines'}
           </button>
           <button type="button" aria-current={view === 'account' ? 'page' : undefined} onClick={() => setView('account')}>
             <UserCircle size={18} aria-hidden="true" />Account
@@ -331,6 +356,14 @@ export default function SignInSurface({ onLinked, embeddedAccount }) {
                   <button type="button" className="web-signin-secondary" onClick={signOut}>Sign out</button>
                 </div>
               </div>
+            </div>
+          ) : step === 'devices' && openDevices ? (
+            <div className="web-signin-panel-heading">
+              <div>
+                <h1 id="web-signin-heading">OpenRemote workspace</h1>
+                {!requestedMachine && <p>Choose a cloud machine from Devices to open its workspace.</p>}
+              </div>
+              {problem && linking && requested?.online && !connecting && <button type="button" className="web-signin-secondary" onClick={() => pick(requested)}>Try again</button>}
             </div>
           ) : step === 'devices' ? (
             <>
@@ -384,6 +417,9 @@ export default function SignInSurface({ onLinked, embeddedAccount }) {
                     {starting ? 'Connecting...' : embeddedAccount ? 'Connect console' : 'Continue with moreweb'}
                   </button>
                   {embeddedAccount && starting && <button type="button" className="web-signin-cancel" onClick={() => signInPopup.current?.close()}>Cancel connection</button>}
+                  {embeddedAccount && problem && !starting && (
+                    <a className="web-signin-management" href={redirect} target="_blank" rel="noopener noreferrer">Open console in new tab</a>
+                  )}
                   <p className="web-signin-door-note">Your chats and files stay on your computers.</p>
                 </>
               ) : (

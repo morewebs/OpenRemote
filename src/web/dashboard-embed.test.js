@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { assertDashboardAccount, dashboardAccount, DASHBOARD_ORIGIN } from './dashboard-embed.js'
+import { assertDashboardAccount, dashboardContext, DASHBOARD_ORIGIN } from './dashboard-embed.js'
 import { configureDashboardSession, loadTokens, saveTokens } from './session.js'
 
 test('embedded console only takes an account from its trusted parent window', async () => {
   let receive
-  const parent = { postMessage: (data, origin) => {
-    assert.equal(origin, DASHBOARD_ORIGIN)
-    assert.equal(data.type, 'moreweb:openremote:ready')
-  } }
+  const sent = []
+  const parent = { postMessage: (data, origin) => sent.push({ data, origin }) }
   const win = {
     parent,
     setTimeout,
@@ -16,16 +14,26 @@ test('embedded console only takes an account from its trusted parent window', as
     addEventListener: (_type, listener) => { receive = listener },
     removeEventListener: () => { receive = undefined },
   }
-  const account = dashboardAccount(win)
-  const init = (sub) => ({ type: 'moreweb:openremote:account', account: sub })
+  const context = dashboardContext(win)
+  const init = (sub) => ({ type: 'moreweb:openremote:account', account: sub, devicesPage: true, machine: 'studio' })
   receive({ origin: 'https://other.example', source: parent, data: init('other') })
   receive({ origin: DASHBOARD_ORIGIN, source: {}, data: init('other') })
   receive({ origin: DASHBOARD_ORIGIN, source: parent, data: init('customer') })
-  assert.equal(await account, 'customer')
+  const { account, openDevices, machine } = await context
+  assert.equal(account, 'customer')
+  assert.equal(machine, 'studio')
+  openDevices()
+  assert.deepEqual(sent, [
+    { data: { type: 'moreweb:openremote:ready', machineRoute: true }, origin: DASHBOARD_ORIGIN },
+    { data: { type: 'moreweb:openremote:devices' }, origin: DASHBOARD_ORIGIN },
+  ])
   assert.equal(receive, undefined)
+  const oldDashboard = dashboardContext(win)
+  receive({ origin: DASHBOARD_ORIGIN, source: parent, data: { type: 'moreweb:openremote:account', account: 'customer' } })
+  assert.deepEqual(await oldDashboard, { account: 'customer', openDevices: null, machine: null })
   const standalone = {}
   standalone.parent = standalone
-  assert.equal(await dashboardAccount(standalone), null)
+  assert.equal(await dashboardContext(standalone), null)
 })
 
 test('console authorization must belong to the dashboard account', async () => {

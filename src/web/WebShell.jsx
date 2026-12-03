@@ -27,7 +27,7 @@ import './web-shell.css'
 
 const STATIC = new Set(['new', 'machines', 'account', 'settings', 'teams'])
 
-function Shell({ onSignOut, target, pairedMachine, composerScope }) {
+function Shell({ onSignOut, target, pairedMachine, composerScope, openDevices }) {
   const newComposerKey = scopedComposerKey('new', composerScope)
   const {
     sessions,
@@ -103,6 +103,10 @@ function Shell({ onSignOut, target, pairedMachine, composerScope }) {
   // The sidebar names static views and chats with the same callback: a chat
   // must pass through open, which ensures its record, before the view changes.
   const select = (next) => {
+    if (next === 'machines' && openDevices) {
+      openDevices()
+      return
+    }
     if (next === 'new') setSetupSeed(null)
     if (STATIC.has(next)) go(next)
     else open(next)
@@ -129,6 +133,7 @@ function Shell({ onSignOut, target, pairedMachine, composerScope }) {
         teamsActive={view === 'teams' && directory.teams.length > 0}
         onMode={(mode) => go(mode === 'teams' ? 'teams' : 'new')}
         onSelect={select}
+        machinesLabel={openDevices ? 'Devices' : undefined}
         onSplit={null}
         onAddProject={null}
         onNewChatIn={() => go('new')}
@@ -210,7 +215,7 @@ function Shell({ onSignOut, target, pairedMachine, composerScope }) {
   )
 }
 
-export default function WebShell({ machine, peer, tokens, target, onSignOut, paired = false, composerScope = null }) {
+export default function WebShell({ machine, peer, tokens, target, onSignOut, paired = false, composerScope = null, openDevices }) {
   return (
     <WebConsoleProvider
       peer={peer}
@@ -221,7 +226,7 @@ export default function WebShell({ machine, peer, tokens, target, onSignOut, pai
       onSignOut={onSignOut}
     >
       <KeyboardProvider>
-        <Shell onSignOut={onSignOut} target={target} composerScope={composerScope} pairedMachine={paired ? machine : null} />
+        <Shell onSignOut={onSignOut} target={target} composerScope={composerScope} pairedMachine={paired ? machine : null} openDevices={openDevices} />
       </KeyboardProvider>
     </WebConsoleProvider>
   )
