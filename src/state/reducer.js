@@ -249,6 +249,13 @@ function retireLiveItems(chat, turn) {
   }
 }
 
+// A turn can end before its reply does. Retirement changes how a preview
+// is displayed, not which preview the next chunk or final message belongs to.
+function replyPreviewIndex(timeline, turn) {
+  if (turn == null) return -1
+  return timeline.findLastIndex((item) => item.kind === 'stream' ? item.turn === turn : item.streamTurn === turn)
+}
+
 function observedDuration(start, end) {
   return Number.isFinite(start) && Number.isFinite(end) && end > start ? end - start : null
 }
@@ -376,24 +383,7 @@ export function foldEvent(chat, event) {
     }
     case 'message.added': {
       const message = payload.message
-      let retiredPreview = -1
-      // The settled agent message replaces the stream item it settles -
-      // the stream was its preview, never a second transcript entry.
-      if (message.role === 'assistant') {
-        for (let i = chat.timeline.length - 1; i >= 0; i--) {
-          const item = chat.timeline[i]
-          if (item.kind === 'stream' && item.turn === message.turn) {
-            chat.timeline.splice(i, 1)
-            break
-          }
-          // After retirement, only an exact match in the same turn can
-          // replace the preview: distinct partial replies still belong here.
-          if (item.streamTurn != null && item.streamTurn === message.turn && item.text === message.text) {
-            retiredPreview = i
-            break
-          }
-        }
-      }
+      const previewIndex = message.role === 'assistant' ? replyPreviewIndex(chat.timeline, message.turn) : -1
       const settled = {
         kind: 'message',
         id: message.id,
@@ -407,24 +397,37 @@ export function foldEvent(chat, event) {
         // ({ blob, mime }); the bytes are fetched when the message shows.
         images: Array.isArray(message.images) ? message.images : [],
       }
-      if (retiredPreview >= 0) chat.timeline[retiredPreview] = settled
-      else chat.timeline.push(settled)
+      if (previewIndex >= 0) {
+        const preview = chat.timeline[previewIndex]
+        if (preview.kind === 'stream') {
+          chat.timeline.splice(previewIndex, 1)
+        } else if (message.text.startsWith(preview.text)) {
+          // A retired preview may be missing its last chunks. Keep its place
+          // in the transcript when the final reply includes what it showed.
+          chat.timeline[previewIndex] = settled
+          break
+        } else {
+          // Keep a distinct partial reply, but close it to further chunks:
+          // the next stream in this turn must start its own row.
+          const { streamTurn, ...partial } = preview
+          chat.timeline[previewIndex] = partial
+        }
+      }
+      chat.timeline.push(settled)
       // A message of pictures alone does not name the chat.
       if (message.role === 'user' && !chat.title && message.text?.trim()) chat.title = titleFrom(message.text)
       break
     }
     case 'message.delta': {
-      // A streaming fragment of the agent's reply. It grows the live
-      // streaming item; the final message.added replaces the whole thing,
-      // so the transcript never holds both the stream and its settled form.
-      let last = chat.timeline[chat.timeline.length - 1]
-      if (!last || last.kind !== 'stream' || last.turn !== payload.turn) {
-        last = { kind: 'stream', id: `stream-${payload.turn}`, turn: payload.turn, text: '' }
-        chat.timeline.push(last)
-        last.text = payload.text
-        break
+      const index = replyPreviewIndex(chat.timeline, payload.turn)
+      if (index >= 0) {
+        const preview = chat.timeline[index]
+        chat.timeline[index] = { ...preview, text: preview.text + payload.text }
+      } else {
+        chat.timeline.push({
+          kind: 'stream', id: `stream-${event.seq ?? chat.timeline.length}`, turn: payload.turn, text: payload.text,
+        })
       }
-      last.text += payload.text
       break
     }
     case 'tool.started': {
@@ -595,7 +598,6 @@ export function foldEvent(chat, event) {
       // never comes. Keep any partial reply visible in the meantime.
       retireLiveItems(chat, payload.turn ?? null)
       break
-    case 'message.delta':
     default:
       break
   }

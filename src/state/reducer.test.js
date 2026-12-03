@@ -284,6 +284,36 @@ test('a final reply after turn completion replaces its retired streaming preview
   ])
 })
 
+test('late reply chunks after turn completion finish the same preview on live delivery and replay', () => {
+  const s = session({ harness: 'opencode', status: 'working' })
+  const events = [
+    event(1, { type: 'message.delta', turn: 0, text: 'Hello. ' }),
+    event(2, { type: 'turn.completed', turn: 0, outcome: 'stop', coarse: 'completed' }),
+    event(3, { type: 'message.delta', turn: 0, text: 'How can I help' }),
+    event(4, {
+      type: 'message.added',
+      message: { id: 'reply', turn: 0, role: 'assistant', text: 'Hello. How can I help?' },
+    }),
+  ]
+  const live = chatFromSession(s)
+  foldEvents(live, events.slice(0, 2))
+  const previous = railItems(live)[0]
+  assert.equal(previous.kind, 'message', 'the turn has ended, so there is no live caret')
+  const late = foldEvent({ ...live, timeline: [...live.timeline] }, events[2])
+  assert.deepEqual(railItems(late).map(({ kind, text }) => [kind, text]), [
+    ['message', 'Hello. How can I help'],
+  ])
+  assert.equal(railItems(late)[0].id, previous.id, 'late text updates the same row')
+  assert.equal(previous.text, 'Hello. ', 'folding a late chunk leaves the previous frame untouched')
+
+  const final = foldEvent(late, events[3])
+  for (const chat of [final, chatFromSession({ ...s, events })]) {
+    assert.deepEqual(railItems(chat).map(({ id, text }) => [id, text]), [
+      ['reply', 'Hello. How can I help?'],
+    ])
+  }
+})
+
 test('a final reply after an idle poll replaces its retired streaming preview', () => {
   const chat = chatFromSession(session({ status: 'working', updated_at: 1000 }))
   foldEvent(chat, event(1, { type: 'message.delta', turn: 2, text: 'Done.' }))
@@ -292,10 +322,31 @@ test('a final reply after an idle poll replaces its retired streaming preview', 
 
   foldEvent(idle, event(2, {
     type: 'message.added',
-    message: { id: 'reply', turn: 2, role: 'assistant', text: 'Done.' },
+    message: { id: 'reply', turn: 2, role: 'assistant', text: 'Done. The tests pass.' },
   }))
   assert.deepEqual(railItems(idle).map(({ id }) => id), ['reply'])
   assert.equal(railItems(chat)[0].kind, 'stream', 'polling did not mutate the prior record')
+})
+
+test('activity between reply chunks does not split the preview', () => {
+  const chat = chatFromSession(session({ status: 'working' }))
+  foldEvents(chat, [
+    event(1, { type: 'message.delta', turn: 0, text: 'Hello' }),
+    event(2, { type: 'reasoning.added', turn: 0, text: 'Thinking' }),
+    event(3, { type: 'message.delta', turn: 0, text: ' there.' }),
+  ])
+  assert.deepEqual(railItems(chat).map(({ kind, text }) => [kind, text]), [
+    ['stream', 'Hello there.'],
+    ['reasoning', 'Thinking'],
+  ])
+  foldEvent(chat, event(4, {
+    type: 'message.added',
+    message: { id: 'reply', turn: 0, role: 'assistant', text: 'Hello there.' },
+  }))
+  assert.deepEqual(railItems(chat).map(({ kind, text }) => [kind, text]), [
+    ['reasoning', 'Thinking'],
+    ['message', 'Hello there.'],
+  ])
 })
 
 test('settlement keeps distinct partial replies and never deduplicates settled messages by text', () => {
@@ -308,7 +359,23 @@ test('settlement keeps distinct partial replies and never deduplicates settled m
     event(5, { type: 'message.added', message: { id: 'reply-1', turn: 1, role: 'assistant', text: 'Done.' } }),
     event(6, { type: 'message.added', message: { id: 'reply-2', turn: 1, role: 'assistant', text: 'Done.' } }),
   ])
-  assert.deepEqual(railItems(chat).map(({ id }) => id), ['stream-0', 'stream-1', 'reply-1', 'reply-2'])
+  assert.deepEqual(railItems(chat).map(({ id }) => id), ['stream-1', 'stream-3', 'reply-1', 'reply-2'])
+})
+
+test('a later streamed reply in the same turn cannot reopen a preserved partial reply', () => {
+  const chat = chatFromSession(session({ status: 'working' }))
+  foldEvents(chat, [
+    event(1, { type: 'message.delta', turn: 0, text: 'Attempt one...' }),
+    event(2, { type: 'turn.completed', turn: 0, outcome: 'stop', coarse: 'completed' }),
+    event(3, { type: 'message.added', message: { id: 'note', turn: 0, role: 'assistant', text: 'A separate reply.' } }),
+    event(4, { type: 'message.delta', turn: 0, text: 'Attempt two...' }),
+  ])
+  assert.deepEqual(railItems(chat).map(({ kind, text }) => [kind, text]), [
+    ['message', 'Attempt one...'],
+    ['message', 'A separate reply.'],
+    ['stream', 'Attempt two...'],
+  ])
+  assert.equal(new Set(railItems(chat).map(item => item.id)).size, 3, 'each reply has its own row identity')
 })
 
 test('reasoning streams and settles as its own block, thinking tokens sum', () => {
