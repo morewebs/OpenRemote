@@ -9,7 +9,13 @@
 const DB_NAME = 'openremote-webpeer'
 const DB_VERSION = 1
 const STORE = 'device'
-const KEY = 'this-browser'
+let key = 'this-browser'
+
+// A dashboard account must not borrow a standalone or another account's
+// registered device credential, even though the console origin is shared.
+export function configureIdentityScope(account) {
+  key = account ? 'dashboard:' + encodeURIComponent(account) : 'this-browser'
+}
 
 function open() {
   return new Promise((resolve, reject) => {
@@ -38,19 +44,19 @@ function run(mode, work) {
 /** The device this browser already is, or null before it has one. */
 export function loadDevice() {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null)
-  return run('readonly', (store) => store.get(KEY)).catch(() => null)
+  return run('readonly', (store) => store.get(key)).catch(() => null)
 }
 
 /** Keeps a device: the whole record, so a reload is the same device. */
 export function saveDevice(device) {
   if (typeof indexedDB === 'undefined') return Promise.resolve()
-  return run('readwrite', (store) => store.put(device, KEY))
+  return run('readwrite', (store) => store.put(device, key))
 }
 
 /** Forgets this browser's device. The registry entry stays until revoked. */
 export function forgetDevice() {
   if (typeof indexedDB === 'undefined') return Promise.resolve()
-  return run('readwrite', (store) => store.delete(KEY))
+  return run('readwrite', (store) => store.delete(key))
 }
 
 /** 32 random bytes from `crypto.getRandomValues`, the wasm handshake's key. */

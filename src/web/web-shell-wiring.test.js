@@ -55,3 +55,12 @@ test('narrow browsers reuse the native phone layout without becoming a native ap
   assert.match(read('../phone-layout.js'), /return isMobile \|\| narrowWeb/)
   assert.doesNotMatch(read('../platform.js'), /matchMedia/)
 })
+
+
+test('dashboard drafts and carried attachments stay in the dashboard account scope', () => {
+  assert.match(read('../web-main.jsx'), /composerScope=\{embeddedAccount \?/)
+  const shell = read('WebShell.jsx')
+  assert.equal(shell.match(/composerScope=\{composerScope\}/g)?.length, 3)
+  assert.match(shell, /scopedComposerKey\('new', composerScope\)/)
+  assert.match(shell, /moveAttachments\(composerKey, newComposerKey\)/)
+})

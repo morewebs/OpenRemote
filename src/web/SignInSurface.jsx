@@ -15,6 +15,7 @@ import {
   authorizeUrl,
   challengeFor,
   cloudTarget,
+  PRODUCTION,
   redirectFor,
   stateFor,
   tokenBody,
@@ -28,6 +29,7 @@ import { accountFetch } from './account-session.js'
 import TeamsView, { useTeams } from '../TeamsView.jsx'
 import { webTeamsRequest } from './teams-api.js'
 import { clearPending, clearTokens, loadPending, loadTokens, savePending, saveTokens } from './session.js'
+import { assertDashboardAccount, dashboardPopup } from './dashboard-embed.js'
 import './web-signin.css'
 
 const LINKS_MISSING =
@@ -56,7 +58,7 @@ function MachineDisplay() {
   )
 }
 
-export default function SignInSurface({ onLinked }) {
+export default function SignInSurface({ onLinked, embeddedAccount }) {
   const [step, setStep] = useState('checking')
   const [machines, setMachines] = useState([])
   const [account, setAccount] = useState(null)
@@ -68,7 +70,9 @@ export default function SignInSurface({ onLinked }) {
   const [starting, setStarting] = useState(false)
   const [connecting, setConnecting] = useState(null)
   const started = useRef(false)
-  const target = useRef(cloudTarget({ search: window.location.search, env: window.__OPENREMOTE_CLOUD__ }))
+  const signInPopup = useRef(null)
+  useEffect(() => () => signInPopup.current?.close(), [])
+  const target = useRef(embeddedAccount ? PRODUCTION : cloudTarget({ search: window.location.search, env: window.__OPENREMOTE_CLOUD__ }))
   const requestTeams = useCallback((method, path, body, signal) =>
     webTeamsRequest(target.current, method, path, body, signal), [])
   const directory = useTeams(requestTeams, step === 'devices' ? account?.id : null)
@@ -103,6 +107,94 @@ export default function SignInSurface({ onLinked }) {
     [],
   )
 
+  const finishSignIn = useCallback(async (params, peer) => {
+    const denied = params.get('error')
+    if (denied) {
+      if (params.get('state')) clearPending(params.get('state'))
+      setProblem(refusal(Object.fromEntries(params), 'The sign-in was cancelled.'))
+      setStep('intro')
+      return true
+    }
+    const code = params.get('code')
+    const state = params.get('state')
+    if (code && state) {
+      const pending = loadPending(state)
+      if (!pending) {
+        // A callback reloaded after it already finished has no pending
+        // entry. The tokens it saved are the real answer; only a page with
+        // neither a pending sign-in nor tokens is somebody else's.
+        const tokens = loadTokens()
+        if (tokens) {
+          await listMachines(tokens, peer)
+          return true
+        }
+        setProblem('That sign-in did not come from this page. Sign in again to start a fresh one.')
+        setStep('intro')
+        return true
+      }
+      clearPending(state)
+      // The gateway's return address carries the code and the state and
+      // nothing else, so this page's own `?api=` and `?issuer=` are gone by
+      // now. The sign-in remembered the gateway it started at, and that is
+      // the one to finish with; without this a page pointed at another
+      // backend would exchange its code against the default one.
+      if (!embeddedAccount && pending.api && pending.issuer) {
+        target.current = { api: pending.api, issuer: pending.issuer }
+      }
+      let response
+      try {
+        response = await fetch(tokenUrl(target.current.issuer), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: tokenBody({ code, redirect: pending.redirect || redirect, verifier: pending.verifier }),
+        })
+      } catch {
+        setProblem('moreweb could not be reached to finish the sign-in. Try again.')
+        setStep('intro')
+        return true
+      }
+      const payload = await response.json().catch(() => null)
+      if (!response.ok || typeof payload?.access_token !== 'string') {
+        setProblem(refusal(payload, 'moreweb refused the sign-in. Try again.'))
+        setStep('intro')
+        return true
+      }
+      const tokens = {
+        access: payload.access_token,
+        refresh: typeof payload.refresh_token === 'string' ? payload.refresh_token : null,
+        expiresAt: Number.isFinite(payload.expires_in) ? Date.now() + payload.expires_in * 1000 : 0,
+      }
+      try {
+        await assertDashboardAccount(embeddedAccount, target.current.issuer, tokens.access)
+      } catch (error) {
+        setProblem(error.message)
+        setStep('intro')
+        return true
+      }
+      saveTokens(tokens)
+      // The browser takes a seat in the account as a device, so the
+      // machines' allowlists can recognise it. The peer owns the key pair
+      // and the registration; a build without it keeps the tokens and says
+      // what is missing.
+      if (peer) {
+        try {
+          await peer.ensureDevice({
+            api: target.current.api,
+            accessToken: tokens.access,
+            name: browserDeviceName(),
+          })
+        } catch {
+          setProblem('This browser could not join as a device. You can still open Teams.')
+          await listMachines(tokens, null)
+          return true
+        }
+      }
+      await listMachines(tokens, peer)
+      return true
+    }
+    return false
+  }, [embeddedAccount, listMachines, redirect])
+
   // One sign-in at a time: the page either came back from the gateway with a
   // code, has tokens from an earlier visit, or starts at the door.
   useEffect(() => {
@@ -112,83 +204,7 @@ export default function SignInSurface({ onLinked }) {
       const peer = await loadPeer()
       setLinking(Boolean(peer))
       const params = new URLSearchParams(window.location.search)
-      const denied = params.get('error')
-      if (denied) {
-        clearPending()
-        setProblem(refusal(Object.fromEntries(params), 'The sign-in was cancelled.'))
-        setStep('intro')
-        return
-      }
-      const code = params.get('code')
-      const state = params.get('state')
-      if (code && state) {
-        const pending = loadPending(state)
-        if (!pending) {
-          // A callback reloaded after it already finished has no pending
-          // entry. The tokens it saved are the real answer; only a page with
-          // neither a pending sign-in nor tokens is somebody else's.
-          const tokens = loadTokens()
-          if (tokens) {
-            await listMachines(tokens, peer)
-            return
-          }
-          setProblem('That sign-in did not come from this page. Sign in again to start a fresh one.')
-          setStep('intro')
-          return
-        }
-        clearPending(state)
-        // The gateway's return address carries the code and the state and
-        // nothing else, so this page's own `?api=` and `?issuer=` are gone by
-        // now. The sign-in remembered the gateway it started at, and that is
-        // the one to finish with; without this a page pointed at another
-        // backend would exchange its code against the default one.
-        if (pending.api && pending.issuer) {
-          target.current = { api: pending.api, issuer: pending.issuer }
-        }
-        let response
-        try {
-          response = await fetch(tokenUrl(target.current.issuer), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: tokenBody({ code, redirect: pending.redirect || redirect, verifier: pending.verifier }),
-          })
-        } catch {
-          setProblem('moreweb could not be reached to finish the sign-in. Try again.')
-          setStep('intro')
-          return
-        }
-        const payload = await response.json().catch(() => null)
-        if (!response.ok || typeof payload?.access_token !== 'string') {
-          setProblem(refusal(payload, 'moreweb refused the sign-in. Try again.'))
-          setStep('intro')
-          return
-        }
-        const tokens = {
-          access: payload.access_token,
-          refresh: typeof payload.refresh_token === 'string' ? payload.refresh_token : null,
-          expiresAt: Number.isFinite(payload.expires_in) ? Date.now() + payload.expires_in * 1000 : 0,
-        }
-        saveTokens(tokens)
-        // The browser takes a seat in the account as a device, so the
-        // machines' allowlists can recognise it. The peer owns the key pair
-        // and the registration; a build without it keeps the tokens and says
-        // what is missing.
-        if (peer) {
-          try {
-            await peer.ensureDevice({
-              api: target.current.api,
-              accessToken: tokens.access,
-              name: browserDeviceName(),
-            })
-          } catch {
-            setProblem('This browser could not join as a device. You can still open Teams.')
-            await listMachines(tokens, null)
-            return
-          }
-        }
-        await listMachines(tokens, peer)
-        return
-      }
+      if (await finishSignIn(params, peer)) return
       const tokens = loadTokens()
       if (tokens) {
         await listMachines(tokens, peer)
@@ -196,15 +212,19 @@ export default function SignInSurface({ onLinked }) {
       }
       setStep('intro')
     })()
-  }, [listMachines, redirect])
+  }, [finishSignIn, listMachines])
 
   const signIn = async () => {
     if (starting) return
     setStarting(true)
     setProblem(null)
+    let popup
+    let state
     try {
       const verifier = verifierFor()
-      const state = stateFor()
+      state = stateFor()
+      // Open synchronously from the click so the browser allows the window.
+      if (embeddedAccount) popup = signInPopup.current = dashboardPopup(state)
       const challenge = await challengeFor(verifier)
       const saved = savePending({
         verifier,
@@ -217,16 +237,27 @@ export default function SignInSurface({ onLinked }) {
         setProblem(
           'This browser could not remember the sign-in. Check that it allows storage for this page.',
         )
+        popup?.close()
         setStarting(false)
         return
       }
       const url = authorizeUrl({ issuer: target.current.issuer, redirect, state, challenge })
-      // A full page navigation: the gateway returns to this page with the
-      // code, and the reader above finishes the exchange.
-      window.location.assign(url)
-    } catch {
-      setProblem('This browser could not start the sign-in. Check that it allows storage for this page.')
+      if (popup) {
+        const params = await popup.authorize(url)
+        await finishSignIn(params, await loadPeer())
+        setStarting(false)
+      } else {
+        window.location.assign(url)
+      }
+    } catch (error) {
+      popup?.close()
+      if (state) clearPending(state)
+      if (error.name !== 'AbortError') {
+        setProblem(embeddedAccount ? error.message : 'This browser could not start the sign-in. Check that it allows storage for this page.')
+      }
       setStarting(false)
+    } finally {
+      signInPopup.current = null
     }
   }
 
@@ -343,15 +374,16 @@ export default function SignInSurface({ onLinked }) {
           ) : (
             <div className="web-signin-door">
               <MachineDisplay />
-              <h1 id="web-signin-heading">Sign in to OpenRemote</h1>
+              <h1 id="web-signin-heading">{embeddedAccount ? 'Connect OpenRemote' : 'Sign in to OpenRemote'}</h1>
               {step === 'checking' ? (
                 <LoadingStatus>Checking your sign-in...</LoadingStatus>
               ) : step === 'intro' ? (
                 <>
-                  <p>Connect to your computers with your moreweb account.</p>
+                  <p>{embeddedAccount ? 'Connect your dashboard account to your OpenRemote computers.' : 'Connect to your computers with your moreweb account.'}</p>
                   <button type="button" className="web-signin-primary" onClick={signIn} disabled={starting}>
-                    {starting ? 'Opening sign-in...' : 'Continue with moreweb'}
+                    {starting ? 'Connecting...' : embeddedAccount ? 'Connect console' : 'Continue with moreweb'}
                   </button>
+                  {embeddedAccount && starting && <button type="button" className="web-signin-cancel" onClick={() => signInPopup.current?.close()}>Cancel connection</button>}
                   <p className="web-signin-door-note">Your chats and files stay on your computers.</p>
                 </>
               ) : (

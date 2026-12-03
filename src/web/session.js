@@ -10,9 +10,14 @@ const TOKENS = 'openremote-web-tokens'
 const PENDING = 'openremote-web-signin'
 const DEVICE = 'openremote-web-device'
 
+let namespace = ''
+export function configureDashboardSession(account) {
+  namespace = account ? 'dashboard:' + encodeURIComponent(account) + ':' : ''
+}
+
 function read(key) {
   try {
-    const raw = localStorage.getItem(key)
+    const raw = localStorage.getItem(namespace + key)
     return raw ? JSON.parse(raw) : null
   } catch {
     return null
@@ -21,8 +26,8 @@ function read(key) {
 
 function write(key, value) {
   try {
-    if (value == null) localStorage.removeItem(key)
-    else localStorage.setItem(key, JSON.stringify(value))
+    if (value == null) localStorage.removeItem(namespace + key)
+    else localStorage.setItem(namespace + key, JSON.stringify(value))
     return true
   } catch {
     return false

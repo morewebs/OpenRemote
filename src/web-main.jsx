@@ -24,26 +24,26 @@ import LoadingStatus from './web/LoadingStatus.jsx'
 import { restoreBootPrefs } from './settings.js'
 import { openLinksOutside } from './platform.js'
 import { loadPeer, browserDeviceName } from './web/peer.js'
-import { cloudTarget } from './web/cloud.js'
+import { cloudTarget, PRODUCTION } from './web/cloud.js'
 import { accountTokens } from './web/account-session.js'
-import { clearDevice, clearTokens, loadDevice, loadTokens, saveDevice } from './web/session.js'
+import { clearDevice, clearTokens, configureDashboardSession, loadDevice, loadTokens, saveDevice } from './web/session.js'
 import WebShell from './web/WebShell.jsx'
 import SignInSurface from './web/SignInSurface.jsx'
 import PairedEntry from './web/PairedEntry.jsx'
 import { pairingRoute } from './web/paired-link.js'
 import RootBoundary from './RootBoundary.jsx'
+import { dashboardAccount, relayPopupCallback } from './web/dashboard-embed.js'
+import { configureIdentityScope } from './peer/identity.js'
 
 // Before first paint: the persisted reduce-motion, density and privacy mode,
 // so the page never flashes animated, mis-spaced or readable.
 restoreBootPrefs(document, window.location)
 openLinksOutside(document)
-const pairing = pairingRoute(window.location, window.history)
-
-function WebRoot() {
+function WebRoot({ embeddedAccount }) {
   const [route, setRoute] = useState({ step: 'booting' })
   const [peer, setPeer] = useState(null)
   const [tokens, setTokens] = useState(null)
-  const target = cloudTarget({
+  const target = embeddedAccount ? PRODUCTION : cloudTarget({
     search: window.location.search,
     env: window.__OPENREMOTE_CLOUD__,
   })
@@ -125,6 +125,7 @@ function WebRoot() {
           tokens={tokens}
           target={target}
           onSignOut={signOut}
+          composerScope={embeddedAccount ? `dashboard:${embeddedAccount}` : null}
         />
       </StrictMode>
     )
@@ -132,14 +133,28 @@ function WebRoot() {
   return (
     <StrictMode>
       {route.step === 'booting' && <LoadingStatus full>Restoring your workspace...</LoadingStatus>}
-      {route.step === 'signin' && <SignInSurface onLinked={linked} />}
+      {route.step === 'signin' && <SignInSurface onLinked={linked} embeddedAccount={embeddedAccount} />}
       <Splash />
     </StrictMode>
   )
 }
 
-createRoot(document.getElementById('root')).render(
-  <RootBoundary>
-    {pairing ? <PairedEntry pairing={pairing} /> : <WebRoot />}
-  </RootBoundary>,
-)
+async function boot() {
+  if (relayPopupCallback()) return
+  const root = createRoot(document.getElementById('root'))
+  try {
+    const embeddedAccount = await dashboardAccount()
+    configureDashboardSession(embeddedAccount)
+    configureIdentityScope(embeddedAccount)
+    const pairing = !embeddedAccount && pairingRoute(window.location, window.history)
+    root.render(
+      <RootBoundary>
+        {pairing ? <PairedEntry pairing={pairing} /> : <WebRoot embeddedAccount={embeddedAccount} />}
+      </RootBoundary>,
+    )
+  } catch {
+    root.render(<main role="alert" className="web-embed-error">Open the console from your Moreweb Dashboard to continue.</main>)
+  }
+}
+
+boot()

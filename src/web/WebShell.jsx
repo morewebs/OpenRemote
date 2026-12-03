@@ -8,6 +8,7 @@ import NewChat from '../NewChat.jsx'
 import ChatView from '../ChatView.jsx'
 import { carryAppDraft } from '../app-selection.js'
 import { composerDrafts } from '../composer-drafts.js'
+import { scopedComposerKey } from '../composer-scope.js'
 import { moveAttachments } from '../attachments.js'
 import { KeyboardProvider } from '../keyboard.jsx'
 import { PhoneLayoutContext, useNarrowWeb } from '../phone-layout.js'
@@ -26,7 +27,8 @@ import './web-shell.css'
 
 const STATIC = new Set(['new', 'machines', 'account', 'settings', 'teams'])
 
-function Shell({ onSignOut, target, pairedMachine }) {
+function Shell({ onSignOut, target, pairedMachine, composerScope }) {
+  const newComposerKey = scopedComposerKey('new', composerScope)
   const {
     sessions,
     chats,
@@ -168,6 +170,7 @@ function Shell({ onSignOut, target, pairedMachine }) {
                       mode="cloud"
                       web
                       machinesOnly
+                      composerScope={composerScope}
                       defaultTarget={machineId}
                       setupSeed={setupSeed}
                       onOpen={open}
@@ -187,10 +190,10 @@ function Shell({ onSignOut, target, pairedMachine }) {
                   {view === 'settings' && <WebSettingsView />}
                   {!STATIC.has(view) &&
                     (chats[view] && chatLoads[view] === 'ready' ? (
-                      <ChatView chat={chats[view]} web onBack={() => go('new')} onChooseApp={({ seed, composerKey }) => {
+                      <ChatView chat={chats[view]} web composerScope={composerScope} onBack={() => go('new')} onChooseApp={({ seed, composerKey }) => {
                         if (seed.target) setMachineId(seed.target)
-                        composerDrafts.write('new', carryAppDraft(composerDrafts.read('new'), composerDrafts.read(composerKey)))
-                        moveAttachments(composerKey, 'new')
+                        composerDrafts.write(newComposerKey, carryAppDraft(composerDrafts.read(newComposerKey), composerDrafts.read(composerKey)))
+                        moveAttachments(composerKey, newComposerKey)
                         setSetupSeed({ ...seed, nonce: Date.now() })
                         go('new')
                       }} />
@@ -207,7 +210,7 @@ function Shell({ onSignOut, target, pairedMachine }) {
   )
 }
 
-export default function WebShell({ machine, peer, tokens, target, onSignOut, paired = false }) {
+export default function WebShell({ machine, peer, tokens, target, onSignOut, paired = false, composerScope = null }) {
   return (
     <WebConsoleProvider
       peer={peer}
@@ -218,7 +221,7 @@ export default function WebShell({ machine, peer, tokens, target, onSignOut, pai
       onSignOut={onSignOut}
     >
       <KeyboardProvider>
-        <Shell onSignOut={onSignOut} target={target} pairedMachine={paired ? machine : null} />
+        <Shell onSignOut={onSignOut} target={target} composerScope={composerScope} pairedMachine={paired ? machine : null} />
       </KeyboardProvider>
     </WebConsoleProvider>
   )
